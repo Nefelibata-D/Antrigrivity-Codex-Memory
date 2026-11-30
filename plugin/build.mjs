@@ -82,7 +82,7 @@ const html = `<!doctype html>
 
     .shell {
       width: 100%;
-      max-width: 960px;
+      max-width: 820px;
       margin: 0 auto;
       height: 100%;
       min-height: 0;
@@ -507,31 +507,170 @@ const html = `<!doctype html>
       vector-effect: non-scaling-stroke;
     }
 
-    /* Powertools Usage Heatmap */
+    /* 14-day fine-bar mini chart for Queue KPI card (matches blue sparklines) */
+    .uptime-strip {
+      display: grid;
+      grid-template-columns: repeat(14, minmax(0, 1fr));
+      gap: 3px;
+      height: 32px;
+      align-items: end;
+      justify-items: center;
+      padding: 4px 2px 1px;
+    }
+    .uptime-bar {
+      width: 4px;
+      height: 3px;
+      border-radius: 9999px;
+      background: color-mix(in srgb, var(--fg-muted) 22%, transparent);
+      transition: transform 90ms ease, background 120ms ease;
+      cursor: pointer;
+    }
+    .uptime-bar.active {
+      background: linear-gradient(180deg, var(--chart-1), color-mix(in srgb, var(--chart-1) 45%, transparent));
+    }
+    .uptime-bar:hover {
+      transform: scaleY(1.15);
+      filter: brightness(1.2);
+    }
+
+    .tab-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 16px;
+      height: 16px;
+      padding: 0 5px;
+      margin-left: 5px;
+      border-radius: 9999px;
+      font-size: 10.5px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      background: color-mix(in srgb, var(--accent) 22%, transparent);
+      color: var(--accent);
+    }
+
+    .btn.danger {
+      color: var(--danger);
+      border-color: color-mix(in srgb, var(--danger) 36%, transparent);
+      background: color-mix(in srgb, var(--danger) 10%, transparent);
+    }
+    .btn.danger:hover {
+      background: color-mix(in srgb, var(--danger) 18%, transparent);
+      border-color: color-mix(in srgb, var(--danger) 55%, transparent);
+    }
+    .btn.danger-solid {
+      background: var(--danger);
+      border-color: var(--danger);
+      color: #fff;
+    }
+    .btn.danger-solid:hover { filter: brightness(1.08); }
+
+    /* Quarterly Usage Heatmap */
+    .heat-ctrl {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .heat-nav {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 2px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--subtle);
+    }
+    .heat-nav-btn {
+      width: 22px;
+      height: 22px;
+      border: none;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--fg-muted);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+      line-height: 1;
+    }
+    .heat-nav-btn:hover:not(:disabled) { background: var(--card); color: var(--fg); }
+    .heat-nav-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+    .heat-q-label {
+      padding: 0 6px;
+      font-size: 11.5px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: var(--fg);
+      min-width: 58px;
+      text-align: center;
+    }
     .pt-heat {
-      padding: 12px 16px 14px;
+      padding: 14px 16px 16px;
+      display: block;
+    }
+    .q-months {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 20px;
+    }
+    .q-month {
       display: flex;
       flex-direction: column;
       gap: 6px;
-      overflow-x: auto;
+      min-width: 0;
     }
-    .pt-heat-grid {
+    .q-month-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--fg);
+      padding: 0 2px;
+    }
+    .q-month-sub {
+      font-size: 11px;
+      font-weight: 400;
+      color: var(--fg-muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .q-weekdays {
       display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
       gap: 4px;
-      grid-template-rows: repeat(7, 1fr);
-      grid-auto-flow: column;
-      grid-auto-columns: minmax(7px, 1fr);
-      min-width: 430px;
-      aspect-ratio: 53 / 7;
-      width: 100%;
+      text-align: center;
+      font-size: 10px;
+      color: var(--fg-muted);
+      opacity: 0.7;
+    }
+    .q-days {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      gap: 4px;
     }
     .pt-heat-cell {
-      border-radius: 3px;
-      min-width: 0;
-      min-height: 7px;
+      aspect-ratio: 1 / 1;
+      border-radius: 5px;
       background: var(--subtle);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10px;
+      font-variant-numeric: tabular-nums;
+      color: color-mix(in srgb, var(--fg-muted) 58%, transparent);
       transition: transform 80ms ease, box-shadow 80ms ease;
       cursor: pointer;
+      user-select: none;
+    }
+    .pt-heat-cell.is-active {
+      color: #fff;
+      font-weight: 600;
+    }
+    .pt-heat-cell.is-empty {
+      background: transparent;
+      pointer-events: none;
     }
     .pt-heat-cell:hover {
       transform: scale(1.22);
@@ -1144,6 +1283,117 @@ const html = `<!doctype html>
     }
     .toast-bar.show { opacity: 1; transform: translateY(0); }
 
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.56);
+      backdrop-filter: blur(4px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 80;
+    }
+    .modal-backdrop[hidden] { display: none; }
+    .modal-card {
+      width: min(520px, 100%);
+      max-height: 82vh;
+      display: flex;
+      flex-direction: column;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--fg);
+      box-shadow: 0 20px 56px rgba(0, 0, 0, 0.45);
+      overflow: hidden;
+    }
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border-soft);
+    }
+    .modal-head-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .modal-title {
+      font-size: 14.5px;
+      font-weight: 600;
+      margin: 0;
+    }
+    .modal-close {
+      border: none;
+      background: transparent;
+      color: var(--fg-muted);
+      cursor: pointer;
+      padding: 4px;
+      border-radius: 6px;
+      line-height: 1;
+      font-size: 16px;
+    }
+    .modal-close:hover { background: var(--subtle); color: var(--fg); }
+    .modal-body {
+      padding: 16px 18px;
+      overflow-y: auto;
+      font-size: 13px;
+      line-height: 1.6;
+    }
+    .modal-foot {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+      padding: 12px 18px;
+      border-top: 1px solid var(--border-soft);
+    }
+
+    .summary-toast {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      width: min(320px, calc(100vw - 40px));
+      padding: 12px 14px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--fg);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.36);
+      z-index: 60;
+      opacity: 0;
+      transform: translateY(10px);
+      pointer-events: none;
+      transition: opacity 180ms ease, transform 180ms ease;
+    }
+    .summary-toast.show {
+      opacity: 1;
+      transform: translateY(0);
+      pointer-events: auto;
+    }
+    .summary-toast-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 4px;
+    }
+    .summary-toast-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+    .summary-toast-body {
+      font-size: 12px;
+      color: var(--fg-muted);
+      line-height: 1.45;
+    }
+
     @media (max-width: 680px) {
       .page { padding: 14px 14px 16px; }
       .metrics { grid-template-columns: 1fr; }
@@ -1180,6 +1430,7 @@ const html = `<!doctype html>
       <div class="header">
         <div class="tabs" role="tablist" id="mainTabs">
           <button class="tab" role="tab" data-view="overview" aria-selected="true">概览</button>
+          <button class="tab" role="tab" data-view="queue" aria-selected="false"><span data-i18n="tab_queue">待整理</span><span class="tab-badge" id="queueTabBadge" hidden>0</span></button>
           <button class="tab" role="tab" data-view="summary" aria-selected="false">热记忆</button>
           <button class="tab" role="tab" data-view="rollouts" aria-selected="false">历史记录</button>
           <button class="tab" role="tab" data-view="notes" aria-selected="false">快捷便签</button>
@@ -1231,10 +1482,20 @@ const html = `<!doctype html>
 
         <div class="card">
           <div class="card-head">
-            <h2>记忆活动热力图</h2>
-            <div class="tabs" id="heatmapTabs">
-              <button class="tab" data-hmode="rollouts" aria-selected="true">Rollouts</button>
-              <button class="tab" data-hmode="bytes" aria-selected="false">字节数</button>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <h2>记忆活动热力图</h2>
+              <span class="pill" id="heatSummaryPill" data-tone="info">0 天活跃</span>
+            </div>
+            <div class="heat-ctrl">
+              <div class="heat-nav">
+                <button type="button" class="heat-nav-btn" id="btnHeatPrev" aria-label="Previous quarter">‹</button>
+                <span class="heat-q-label" id="heatQuarterLabel">2026 Q4</span>
+                <button type="button" class="heat-nav-btn" id="btnHeatNext" aria-label="Next quarter">›</button>
+              </div>
+              <div class="tabs" id="heatmapTabs">
+                <button class="tab" data-hmode="rollouts" aria-selected="true">Rollouts</button>
+                <button class="tab" data-hmode="bytes" aria-selected="false">字节数</button>
+              </div>
             </div>
           </div>
           <div class="pt-heat">
@@ -1263,12 +1524,15 @@ const html = `<!doctype html>
             </table>
           </div>
         </div>
+      </section>
 
-        <div class="card">
-          <div class="card-head">
-            <h2>待整理队列</h2>
-            <span class="pill" id="queueBadge">0 条</span>
-          </div>
+      <!-- VIEW 1.5: PENDING QUEUE -->
+      <section id="view-queue" class="card view-card" hidden>
+        <div class="card-head">
+          <h2 data-i18n="queue_title">待整理队列</h2>
+          <span class="pill" id="queueBadge">0 条</span>
+        </div>
+        <div class="card-body scroll" style="padding:0">
           <div class="table-wrap" id="queueTableWrap"></div>
         </div>
       </section>
@@ -1292,6 +1556,7 @@ const html = `<!doctype html>
               <button class="tab" data-mode="edit" aria-selected="false">编辑</button>
             </div>
             <button class="btn primary" id="btnSaveSummary" hidden>保存修改</button>
+            <button class="btn danger" id="btnDeleteScope" hidden data-i18n="btn_del_scope">删除空间</button>
           </div>
         </div>
         <div class="card-body scroll">
@@ -1434,6 +1699,36 @@ const html = `<!doctype html>
               </div>
             </div>
           </div>
+          <div class="setting-row">
+            <div class="setting-meta">
+              <span class="setting-title" data-i18n="set_lang_title">界面语言</span>
+              <span class="setting-desc" data-i18n="set_lang_desc">切换仪表盘显示语言（中文 / English）</span>
+            </div>
+            <div class="tabs" id="langTabs">
+              <button type="button" class="tab" data-lang="zh" aria-selected="true">中文</button>
+              <button type="button" class="tab" data-lang="en" aria-selected="false">English</button>
+            </div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-meta">
+              <span class="setting-title" data-i18n="set_toast_title">整理完成弹窗提示</span>
+              <span class="setting-desc" data-i18n="set_toast_desc">后台记忆整理完成后，在右下角弹出简洁摘要</span>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="cfgConsolidationToast" checked />
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+          <div class="setting-row">
+            <div class="setting-meta">
+              <span class="setting-title" data-i18n="set_auto_upd_title">自动检查更新</span>
+              <span class="setting-desc" data-i18n="set_auto_upd_desc">发现新版本时自动弹出更新日志</span>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="cfgAutoUpdate" checked />
+              <span class="switch-slider"></span>
+            </label>
+          </div>
           <div class="setting-row" style="justify-content:flex-end">
             <button type="button" class="btn primary" id="btnSaveConfig">保存设置</button>
           </div>
@@ -1442,7 +1737,7 @@ const html = `<!doctype html>
         <div class="card">
           <div class="card-head">
             <h2>版本与自动更新</h2>
-            <span class="pill" id="updStatusPill" data-tone="info">当前 v1.1.3</span>
+            <span class="pill" id="updStatusPill" data-tone="info">当前 v1.1.4</span>
           </div>
           <div class="setting-row">
             <div class="setting-meta">
@@ -1469,6 +1764,49 @@ const html = `<!doctype html>
   </div>
   <div class="hover-tip" id="hoverTip"></div>
   <div class="toast-bar" id="toast"></div>
+  <div class="summary-toast" id="consolidationToast" role="status" aria-live="polite">
+    <div class="summary-toast-head">
+      <span class="summary-toast-title">
+        <span class="dot" style="width:7px;height:7px;border-radius:50%;background:var(--success);display:inline-block"></span>
+        <span id="cToastTitle">记忆整理已完成</span>
+      </span>
+      <button type="button" class="modal-close" id="btnCloseCToast" aria-label="Close">×</button>
+    </div>
+    <div class="summary-toast-body" id="cToastBody"></div>
+  </div>
+  <div class="modal-backdrop" id="updateModalBackdrop" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="updModalTitle">
+      <div class="modal-head">
+        <div class="modal-head-left">
+          <h3 class="modal-title" id="updModalTitle">发现新版本</h3>
+          <span class="pill" data-tone="ok" id="updModalTag">v1.1.4</span>
+        </div>
+        <button type="button" class="modal-close" id="btnCloseUpdModal" aria-label="Close">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="md-view" id="updModalNotes"></div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn" id="btnDismissUpdModal">稍后提醒</button>
+        <button type="button" class="btn primary" id="btnConfirmUpdModal">立即更新</button>
+      </div>
+    </div>
+  </div>
+  <div class="modal-backdrop" id="deleteScopeModalBackdrop" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="delScopeModalTitle" style="width:min(420px,100%)">
+      <div class="modal-head">
+        <div class="modal-head-left">
+          <h3 class="modal-title" id="delScopeModalTitle" data-i18n="del_scope_title">删除记忆空间</h3>
+        </div>
+        <button type="button" class="modal-close" id="btnCloseDelScopeModal" aria-label="Close">×</button>
+      </div>
+      <div class="modal-body" id="delScopeModalBody"></div>
+      <div class="modal-foot">
+        <button type="button" class="btn" id="btnCancelDelScope" data-i18n="btn_cancel">取消</button>
+        <button type="button" class="btn danger-solid" id="btnConfirmDelScope" data-i18n="btn_confirm_del">确认删除</button>
+      </div>
+    </div>
+  </div>
   <script>${jsCode}</script>
 </body>
 </html>

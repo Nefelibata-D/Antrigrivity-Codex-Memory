@@ -40,7 +40,10 @@ const DEFAULT_CONFIG = {
   schedule_time: '23:30',
   model: 'gemini-4-hydrogen-medium',
   max_inject_bytes: 8900,
-  global_ratio: 33
+  global_ratio: 33,
+  auto_check_update: true,
+  consolidation_toast: true,
+  language: 'zh'
 };
 const LOCK_TTL_MS = 30 * 60 * 1000;
 
@@ -54,6 +57,7 @@ function loadConfig() {
     : DEFAULT_CONFIG.global_ratio;
   const global_budget = Math.round(max_inject_bytes * (global_ratio / 100));
   const project_budget = Math.max(1000, max_inject_bytes - global_budget);
+  const language = raw.language === 'en' ? 'en' : 'zh';
   return {
     supermemory_enabled: typeof raw.supermemory_enabled === 'boolean' ? raw.supermemory_enabled : DEFAULT_CONFIG.supermemory_enabled,
     schedule_time: typeof raw.schedule_time === 'string' && /^\d{2}:\d{2}$/.test(raw.schedule_time) ? raw.schedule_time : DEFAULT_CONFIG.schedule_time,
@@ -61,7 +65,10 @@ function loadConfig() {
     max_inject_bytes,
     global_ratio,
     global_budget,
-    project_budget
+    project_budget,
+    auto_check_update: typeof raw.auto_check_update === 'boolean' ? raw.auto_check_update : DEFAULT_CONFIG.auto_check_update,
+    consolidation_toast: typeof raw.consolidation_toast === 'boolean' ? raw.consolidation_toast : DEFAULT_CONFIG.consolidation_toast,
+    language
   };
 }
 
@@ -76,7 +83,10 @@ function saveConfig(patch = {}) {
       : cur.max_inject_bytes,
     global_ratio: Number.isFinite(Number(patch.global_ratio))
       ? Math.max(10, Math.min(80, Math.round(Number(patch.global_ratio))))
-      : cur.global_ratio
+      : cur.global_ratio,
+    auto_check_update: typeof patch.auto_check_update === 'boolean' ? patch.auto_check_update : cur.auto_check_update,
+    consolidation_toast: typeof patch.consolidation_toast === 'boolean' ? patch.consolidation_toast : cur.consolidation_toast,
+    language: patch.language === 'en' || patch.language === 'zh' ? patch.language : cur.language
   };
   writeJsonAtomic(CONFIG_FILE, next);
   return loadConfig();
@@ -358,7 +368,7 @@ async function getOverview() {
   const missingIds = ids.filter((id) => !dbMetaMap.get(id)?.title);
   const lsTitleMap = missingIds.length > 0 ? await fetchConversationTitlesFromLS(missingIds) : new Map();
   const queueItems = rawQueueItems
-    .filter((it) => !dbMetaMap.get(it.conversation_id)?.isSubagent)
+    .filter((it) => !state.ignored?.[it.conversation_id] && !dbMetaMap.get(it.conversation_id)?.isSubagent)
     .map((it) => ({
       ...it,
       title: resolveConversationTitle(it, dbMetaMap, lsTitleMap)
@@ -539,6 +549,17 @@ const TOOLS = [
     _meta: APP_ONLY_META
   },
   {
+    name: 'memory_delete_scope',
+    title: 'Delete Project Memory Space',
+    description: 'App-only: delete a non-global project memory space directory and clean up related queue/state entries.',
+    inputSchema: {
+      type: 'object',
+      properties: { scope: { type: 'string' } },
+      required: ['scope']
+    },
+    _meta: APP_ONLY_META
+  },
+  {
     name: 'memory_trigger_consolidation',
     title: 'Trigger Consolidation',
     description: 'App-only: start an immediate background consolidation run.',
@@ -563,7 +584,10 @@ const TOOLS = [
         schedule_time: { type: 'string' },
         model: { type: 'string' },
         max_inject_bytes: { type: 'number' },
-        global_ratio: { type: 'number' }
+        global_ratio: { type: 'number' },
+        auto_check_update: { type: 'boolean' },
+        consolidation_toast: { type: 'boolean' },
+        language: { type: 'string' }
       }
     },
     _meta: APP_ONLY_META
@@ -787,6 +811,45 @@ async function callTool(name, args = {}) {
       const target = path.join(getScopeDir(args.scope || ''), 'rollout_summaries', file);
       if (fs.existsSync(target)) fs.unlinkSync(target);
       return { content: [{ type: 'text', text: 'deleted' }], structuredContent: { ok: true } };
+    }
+    case 'memory_delete_scope': {
+      const scope = String(args.scope || '').trim();
+      if (!scope || scope === 'global' || !isSafeSegment(scope)) {
+        throw new Error('Cannot delete global or invalid scope');
+      }
+      const target = path.join(PROJECTS_DIR, scope);
+      if (fs.existsSync(target)) {
+        fs.rmSync(target, { recursive: true, force: true });
+      }
+      // Clean up queue.json entries & staging files belonging to this scope
+      const queue = readJsonSafe(QUEUE_FILE, null);
+      if (queue && queue.items && typeof queue.items === 'object') {
+        let qChanged = false;
+        for (const [id, item] of Object.entries(queue.items)) {
+          if (item?.namespace === scope) {
+            delete queue.items[id];
+            qChanged = true;
+            const sf = path.join(STAGING_DIR, `${id}.jsonl`);
+            if (fs.existsSync(sf)) {
+              try { fs.unlinkSync(sf); } catch {}
+            }
+          }
+        }
+        if (qChanged) writeJsonAtomic(QUEUE_FILE, queue);
+      }
+      // Clean up state.json tracked conversations belonging to this scope
+      const state = readJsonSafe(STATE_FILE, null);
+      if (state && state.conversations && typeof state.conversations === 'object') {
+        let sChanged = false;
+        for (const [id, conv] of Object.entries(state.conversations)) {
+          if (conv?.namespace === scope) {
+            delete state.conversations[id];
+            sChanged = true;
+          }
+        }
+        if (sChanged) writeJsonAtomic(STATE_FILE, state);
+      }
+      return { content: [{ type: 'text', text: 'deleted' }], structuredContent: { ok: true, deleted_scope: scope } };
     }
     case 'memory_trigger_consolidation': {
       const res = triggerConsolidation();

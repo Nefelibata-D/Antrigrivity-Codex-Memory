@@ -545,6 +545,12 @@ async function cmdEnqueue() {
     return;
   }
 
+  const state = loadState();
+  if (state.ignored[convId]) {
+    process.stdout.write(JSON.stringify({ decision: 'allow' }));
+    return;
+  }
+
   const ws = (Array.isArray(payload.workspacePaths) && payload.workspacePaths[0]) || payload.cwd || '';
   const ns = normalizeNamespace(ws);
   const transcriptPath = resolveCompactTranscriptPath(convId, payload.transcriptPath);
@@ -749,7 +755,13 @@ function cmdScan(argv) {
   const enriched = [];
   for (const c of candidates.values()) {
     if (c.conversation_id === excludeConvId) continue;
-    if (state.ignored[c.conversation_id]) continue;
+    if (state.ignored[c.conversation_id]) {
+      if (queue.items[c.conversation_id]) {
+        delete queue.items[c.conversation_id];
+        queueChanged = true;
+      }
+      continue;
+    }
 
     const sources = [];
     if (c.transcript_path) {
@@ -785,9 +797,16 @@ function cmdScan(argv) {
 
   const tasks = [];
   let stateDirty = false;
+  let hasMore = false;
+  let remainingCandidates = 0;
 
-  for (const item of enriched) {
-    if (tasks.length >= limit) break;
+  for (let i = 0; i < enriched.length; i++) {
+    const item = enriched[i];
+    if (tasks.length >= limit) {
+      hasMore = true;
+      remainingCandidates = enriched.length - i;
+      break;
+    }
     let raw = null;
     let usedMtime = item.mtime_ms;
     for (const src of item.sources) {
@@ -871,6 +890,8 @@ function cmdScan(argv) {
   const output = {
     memories_root: MEMORIES_DIR,
     pending_count: tasks.length,
+    has_more: hasMore,
+    remaining_candidates: remainingCandidates,
     access_denied_count: accessDenied.size,
     tasks,
     ad_hoc_notes: adHocNotes

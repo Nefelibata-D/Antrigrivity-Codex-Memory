@@ -29,6 +29,7 @@ node "C:\Users\dzc\.gemini\config\scripts\memory-engine.mjs" scan --acquire-lock
 
 Inspect the returned JSON:
 - `tasks`: list of conversations with new lines (`delta_text`), optional `existing_summary_path` and `existing_summary_content`, `namespace`, `date`, `from_line`, `to_line`, `mtime_ms`, and `target_rollout_dir`.
+- `has_more` / `remaining_candidates`: whether additional pending conversations remain in the queue beyond `--limit=8`.
 - `ad_hoc_notes`: explicit user remember/forget/correction notes under `global/ad_hoc_notes/` or `projects/<ns>/ad_hoc_notes/`.
 - `access_denied_count` / `warning`: if `tasks` is empty AND `access_denied_count > 0`, transcripts were blocked by sandbox permissions — do **not** treat this as empty work; retry `scan` with `BypassSandbox: true` (or report the permission error if blocked).
 
@@ -80,6 +81,13 @@ Process each item in `tasks` **one by one** (so watermarks advance atomically an
    ```
 
 Track which scopes (`global` and which `<namespace>` directories) had new/updated rollout summaries or ad-hoc notes.
+
+5. **Drain Remaining Batches (Multi-Round Loop)**:
+   - After finishing all `tasks` in the current batch, if `has_more` is `true` (or `remaining_candidates > 0`), run `scan` again **without** `--acquire-lock` (the lock is already held):
+     ```pwsh
+     node "C:\Users\dzc\.gemini\config\scripts\memory-engine.mjs" scan --idle-seconds=120 --limit=8
+     ```
+   - Repeat Step 2 for each subsequent batch until `tasks` is empty and `has_more` is `false` (do **not** leave pending queued conversations behind). Only proceed to Step 3 (Phase 2) once all batches are drained.
 
 ---
 

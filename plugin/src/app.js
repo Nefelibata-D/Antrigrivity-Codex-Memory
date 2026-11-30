@@ -10,13 +10,296 @@ let currentView = 'overview';
 let currentScope = 'global';
 let summaryMode = 'preview';
 let heatmapMode = 'rollouts';
+const _nowInit = new Date();
+let heatmapYear = _nowInit.getFullYear();
+let heatmapQuarter = Math.floor(_nowInit.getMonth() / 3) + 1;
 let openDropdown = null; // 'scope' | 'model' | 'time' | null
 let cfgModelValue = 'gemini-4-hydrogen-medium';
 let cfgTimeValue = '23:30';
+let currentLang = 'zh';
 let overview = null;
 let scopeDetail = null;
 let selectedRolloutFile = '';
 let toastTimer = null;
+let cToastTimer = null;
+let lastSeenRunAt = null;
+let cachedUpdateInfo = null;
+let autoUpdateChecked = false;
+
+const I18N = {
+  zh: {
+    tab_overview: '概览',
+    tab_queue: '待整理',
+    tab_summary: '热记忆',
+    tab_rollouts: '历史记录',
+    tab_notes: '快捷便签',
+    tab_settings: '设置',
+    btn_del_scope: '删除空间',
+    del_scope_title: '删除记忆空间',
+    btn_cancel: '取消',
+    btn_confirm_del: '确认删除',
+    btn_trigger: '立即整理',
+    btn_unlock: '释放锁',
+    btn_refresh: '刷新',
+    btn_hot_reload: '热重载',
+    status_busy: '整理运行中…',
+    status_ok: '运行正常',
+    m_tracked: '已纳管会话',
+    m_bytes: '热记忆总量',
+    m_queue: '待整理队列',
+    heat_title: '记忆活动热力图',
+    heat_bytes: '字节数',
+    cap_title: '记忆空间容量',
+    th_scope: '空间',
+    th_usage: '热记忆占用',
+    th_budget: '字节 / 预算',
+    th_notes: '待合并便签',
+    queue_title: '待整理队列',
+    queue_empty: '当前没有待整理的新对话',
+    th_conv: '会话名称',
+    th_time: '登记时间',
+    mode_preview: '预览',
+    mode_edit: '编辑',
+    btn_save_summary: '保存修改',
+    search_ph: '搜索记录...',
+    notes_title: '快捷便签 (ad_hoc_notes)',
+    note_ph: '输入希望长期记住、纠正或删除的规则，下次整理将自动合并...',
+    btn_add_note: '添加便签',
+    set_sm_card: 'Supermemory MCP 连接',
+    set_sm_title: '启用 Supermemory 云端双写',
+    set_sched_card: '自动整理策略',
+    set_time_title: '每日自动整理时间',
+    set_time_desc: '漏跑时会在下次会话开场自动补触发 (Asia/Shanghai)',
+    set_model_title: '整理模型',
+    set_model_desc: '用于后台提炼 Rollout 与合并热记忆摘要',
+    set_cap_card: '热记忆容量与比例',
+    set_bytes_title: '开场拼装总上限 (Bytes)',
+    set_bytes_desc: 'SessionStart 注入时的 UTF-8 字节预算上限 (3,000 - 32,000)',
+    set_ratio_title: 'Global / Project 空间比例',
+    set_ratio_desc: '拖动滑块调整全局记忆与单项目热记忆的预算分配',
+    set_lang_title: '界面语言',
+    set_lang_desc: '切换仪表盘显示语言（中文 / English）',
+    set_toast_title: '整理完成弹窗提示',
+    set_toast_desc: '后台记忆整理完成后，在右下角弹出简洁摘要',
+    set_auto_upd_title: '自动检查更新',
+    set_auto_upd_desc: '发现新版本时自动弹出更新日志',
+    btn_save_cfg: '保存设置',
+    set_upd_card: '版本与自动更新',
+    btn_check_upd: '检查更新',
+    btn_apply_upd: '立即更新',
+    modal_upd_title: '发现新版本',
+    modal_upd_later: '稍后提醒',
+    modal_upd_now: '立即更新',
+    modal_no_notes: '暂无更新说明',
+    ctoast_title: '记忆整理已完成',
+  },
+  en: {
+    tab_overview: 'Overview',
+    tab_queue: 'Queue',
+    tab_summary: 'Hot Memory',
+    tab_rollouts: 'Rollouts',
+    tab_notes: 'Notes',
+    tab_settings: 'Settings',
+    btn_del_scope: 'Delete Space',
+    del_scope_title: 'Delete Memory Space',
+    btn_cancel: 'Cancel',
+    btn_confirm_del: 'Delete',
+    btn_trigger: 'Consolidate',
+    btn_unlock: 'Unlock',
+    btn_refresh: 'Refresh',
+    btn_hot_reload: 'Hot Reload',
+    status_busy: 'Consolidating…',
+    status_ok: 'Healthy',
+    m_tracked: 'Tracked Sessions',
+    m_bytes: 'Hot Memory Size',
+    m_queue: 'Pending Queue',
+    heat_title: 'Memory Activity Heatmap',
+    heat_bytes: 'Bytes',
+    cap_title: 'Memory Space Capacity',
+    th_scope: 'Space',
+    th_usage: 'Usage',
+    th_budget: 'Bytes / Budget',
+    th_notes: 'Pending Notes',
+    queue_title: 'Pending Queue',
+    queue_empty: 'No pending conversations to consolidate',
+    th_conv: 'Conversation',
+    th_time: 'Queued At',
+    mode_preview: 'Preview',
+    mode_edit: 'Edit',
+    btn_save_summary: 'Save',
+    search_ph: 'Search rollouts...',
+    notes_title: 'Ad-hoc Notes (ad_hoc_notes)',
+    note_ph: 'Add a rule to remember, correct, or forget on next consolidation...',
+    btn_add_note: 'Add Note',
+    set_sm_card: 'Supermemory MCP Connection',
+    set_sm_title: 'Enable Supermemory Cloud Sync',
+    set_sched_card: 'Consolidation Schedule',
+    set_time_title: 'Daily Consolidation Time',
+    set_time_desc: 'Auto-catches up on next SessionStart if missed (Asia/Shanghai)',
+    set_model_title: 'Consolidation Model',
+    set_model_desc: 'Model used for extracting rollouts and merging summaries',
+    set_cap_card: 'Hot Memory Budget & Ratio',
+    set_bytes_title: 'SessionStart Injection Cap (Bytes)',
+    set_bytes_desc: 'UTF-8 byte budget for SessionStart injection (3,000 - 32,000)',
+    set_ratio_title: 'Global / Project Ratio',
+    set_ratio_desc: 'Adjust budget split between Global and per-project summaries',
+    set_lang_title: 'Language',
+    set_lang_desc: 'Switch dashboard display language (中文 / English)',
+    set_toast_title: 'Consolidation Completion Popup',
+    set_toast_desc: 'Show a concise summary card in the bottom-right when done',
+    set_auto_upd_title: 'Auto-Check Updates',
+    set_auto_upd_desc: 'Show changelog modal automatically when a new release is found',
+    btn_save_cfg: 'Save Settings',
+    set_upd_card: 'Version & Updates',
+    btn_check_upd: 'Check Updates',
+    btn_apply_upd: 'Update Now',
+    modal_upd_title: 'New Version Available',
+    modal_upd_later: 'Later',
+    modal_upd_now: 'Update Now',
+    modal_no_notes: 'No release notes provided.',
+    ctoast_title: 'Consolidation Completed',
+  }
+};
+
+function t(key) {
+  return (I18N[currentLang] && I18N[currentLang][key]) || I18N.zh[key] || key;
+}
+
+function setBtnTextKeepSvg(btn, text) {
+  if (!btn) return;
+  const svg = btn.querySelector('svg');
+  if (svg) {
+    btn.innerHTML = '';
+    btn.appendChild(svg);
+    btn.appendChild(document.createTextNode(' ' + text));
+  } else {
+    btn.textContent = text;
+  }
+}
+
+function applyI18n() {
+  for (const el of document.querySelectorAll('[data-i18n]')) {
+    el.textContent = t(el.dataset.i18n);
+  }
+  const tabMap = { overview: 'tab_overview', summary: 'tab_summary', rollouts: 'tab_rollouts', notes: 'tab_notes', settings: 'tab_settings' };
+  for (const btn of $('mainTabs')?.querySelectorAll('.tab') || []) {
+    if (tabMap[btn.dataset.view]) btn.textContent = t(tabMap[btn.dataset.view]);
+  }
+  setBtnTextKeepSvg($('btnTrigger'), t('btn_trigger'));
+  if ($('btnUnlock')) $('btnUnlock').textContent = t('btn_unlock');
+  setBtnTextKeepSvg($('btnRefresh'), t('btn_refresh'));
+  setBtnTextKeepSvg($('btnHotReload'), t('btn_hot_reload'));
+
+  const mLabels = document.querySelectorAll('#view-overview .metric-lbl span');
+  if (mLabels[0]) mLabels[0].textContent = t('m_tracked');
+  if (mLabels[1]) mLabels[1].textContent = t('m_bytes');
+  if (mLabels[2]) mLabels[2].textContent = t('m_queue');
+
+  const ovCards = document.querySelectorAll('#view-overview > .card .card-head h2');
+  if (ovCards[0]) ovCards[0].textContent = t('heat_title');
+  if (ovCards[1]) ovCards[1].textContent = t('cap_title');
+  if (ovCards[2]) ovCards[2].textContent = t('queue_title');
+
+  const hBytesTab = document.querySelector('#heatmapTabs [data-hmode="bytes"]');
+  if (hBytesTab) hBytesTab.textContent = t('heat_bytes');
+
+  const capThs = document.querySelectorAll('#view-overview > .card:nth-of-type(3) thead th');
+  if (capThs[0]) capThs[0].textContent = t('th_scope');
+  if (capThs[1]) capThs[1].textContent = t('th_usage');
+  if (capThs[2]) capThs[2].textContent = t('th_budget');
+  if (capThs[4]) capThs[4].textContent = t('th_notes');
+
+  const prevTab = document.querySelector('#modeTabs [data-mode="preview"]');
+  const editTab = document.querySelector('#modeTabs [data-mode="edit"]');
+  if (prevTab) prevTab.textContent = t('mode_preview');
+  if (editTab) editTab.textContent = t('mode_edit');
+  if ($('btnSaveSummary')) $('btnSaveSummary').textContent = t('btn_save_summary');
+  if ($('rolloutSearch')) $('rolloutSearch').placeholder = t('search_ph');
+
+  const notesH2 = document.querySelector('#view-notes .card-head h2');
+  if (notesH2) notesH2.textContent = t('notes_title');
+  if ($('noteInput')) $('noteInput').placeholder = t('note_ph');
+  if ($('btnAddNote')) $('btnAddNote').textContent = t('btn_add_note');
+
+  const setCards = document.querySelectorAll('#view-settings > .card .card-head h2');
+  if (setCards[0]) setCards[0].textContent = t('set_sm_card');
+  if (setCards[1]) setCards[1].textContent = t('set_sched_card');
+  if (setCards[2]) setCards[2].textContent = t('set_cap_card');
+  if (setCards[3]) setCards[3].textContent = t('set_upd_card');
+
+  const setTitles = document.querySelectorAll('#view-settings .setting-title');
+  const setDescs = document.querySelectorAll('#view-settings .setting-desc');
+  if (setTitles[0]) setTitles[0].textContent = t('set_sm_title');
+  if (setTitles[1]) setTitles[1].textContent = t('set_time_title');
+  if (setDescs[1]) setDescs[1].textContent = t('set_time_desc');
+  if (setTitles[2]) setTitles[2].textContent = t('set_model_title');
+  if (setDescs[2]) setDescs[2].textContent = t('set_model_desc');
+  if (setTitles[3]) setTitles[3].textContent = t('set_bytes_title');
+  if (setDescs[3]) setDescs[3].textContent = t('set_bytes_desc');
+  if (setTitles[4]) setTitles[4].textContent = t('set_ratio_title');
+  if (setDescs[4]) setDescs[4].textContent = t('set_ratio_desc');
+
+  if ($('btnSaveConfig')) $('btnSaveConfig').textContent = t('btn_save_cfg');
+  if ($('btnCheckUpdate') && !$('btnCheckUpdate').disabled) $('btnCheckUpdate').textContent = t('btn_check_upd');
+  if ($('btnApplyUpdate') && !$('btnApplyUpdate').disabled) $('btnApplyUpdate').textContent = t('btn_apply_upd');
+  if ($('updModalTitle')) $('updModalTitle').textContent = t('modal_upd_title');
+  if ($('btnDismissUpdModal')) $('btnDismissUpdModal').textContent = t('modal_upd_later');
+  if ($('btnConfirmUpdModal') && !$('btnConfirmUpdModal').disabled) $('btnConfirmUpdModal').textContent = t('modal_upd_now');
+  if ($('cToastTitle')) $('cToastTitle').textContent = t('ctoast_title');
+
+  for (const btn of $('langTabs')?.querySelectorAll('.tab') || []) {
+    btn.setAttribute('aria-selected', btn.dataset.lang === currentLang ? 'true' : 'false');
+  }
+}
+
+function showConsolidationToast(data) {
+  const el = $('consolidationToast');
+  const body = $('cToastBody');
+  if (!el || !body) return;
+  const totalRollouts = (data.scopes || []).reduce((a, s) => a + (s.rollout_count || 0), 0);
+  const qCount = data.queue_count ?? 0;
+  const timeStr = fmtTime(data.last_successful_run_at);
+  body.textContent = currentLang === 'en'
+    ? `${timeStr} · ${totalRollouts} Rollouts · ${qCount === 0 ? 'Queue cleared' : `${qCount} queued`}`
+    : `${timeStr} · 共 ${totalRollouts} 条 Rollouts · ${qCount === 0 ? '队列已清空' : `剩余 ${qCount} 条待整理`}`;
+  el.classList.add('show');
+  if (cToastTimer) clearTimeout(cToastTimer);
+  cToastTimer = setTimeout(() => el.classList.remove('show'), 8000);
+}
+
+function openUpdateModal(info) {
+  if (!info) return;
+  const backdrop = $('updateModalBackdrop');
+  if (!backdrop) return;
+  $('updModalTitle').textContent = info.release_name || t('modal_upd_title');
+  $('updModalTag').textContent = `${info.latest_tag} (v${info.current_version} → ${info.latest_tag})`;
+  $('updModalNotes').innerHTML = renderMarkdown(info.release_notes || t('modal_no_notes'));
+  backdrop.hidden = false;
+}
+
+function closeUpdateModal(rememberDismiss = false) {
+  const backdrop = $('updateModalBackdrop');
+  if (backdrop) backdrop.hidden = true;
+  if (rememberDismiss && cachedUpdateInfo?.latest_tag) {
+    try { localStorage.setItem('memory_dismissed_update_tag', cachedUpdateInfo.latest_tag); } catch {}
+  }
+}
+
+async function runAutoCheckUpdate(forceOpenModal = false) {
+  try {
+    const info = await callServer('memory_check_update', {});
+    if (info?.has_update) {
+      cachedUpdateInfo = info;
+      let dismissed = '';
+      try { dismissed = localStorage.getItem('memory_dismissed_update_tag') || ''; } catch {}
+      if (forceOpenModal || dismissed !== info.latest_tag) {
+        openUpdateModal(info);
+      }
+    }
+  } catch {
+    // silent auto-check
+  }
+}
 
 const MODEL_OPTIONS = [
   ['gemini-4-hydrogen-medium', 'Gemini 4 Hydrogen (Medium)'],
@@ -168,7 +451,10 @@ function renderScopeSelect() {
     currentScope = scopes[0].name;
   }
 
-  wrap.hidden = currentView === 'overview' || currentView === 'settings' || scopes.length === 0;
+  wrap.hidden = currentView === 'overview' || currentView === 'queue' || currentView === 'settings' || scopes.length === 0;
+  if ($('btnDeleteScope')) {
+    $('btnDeleteScope').hidden = currentScope === 'global';
+  }
   if (wrap.hidden) {
     closeScopeDropdown();
     return;
@@ -215,6 +501,7 @@ async function switchView(view) {
     btn.setAttribute('aria-selected', btn.dataset.view === view ? 'true' : 'false');
   }
   $('view-overview').hidden = view !== 'overview';
+  if ($('view-queue')) $('view-queue').hidden = view !== 'queue';
   $('view-summary').hidden = view !== 'summary';
   $('view-rollouts').hidden = view !== 'rollouts';
   $('view-notes').hidden = view !== 'notes';
@@ -223,7 +510,7 @@ async function switchView(view) {
   const prevScope = currentScope;
   renderScopeSelect();
 
-  if (view !== 'overview' && view !== 'settings' && currentScope && (currentScope !== prevScope || !scopeDetail || scopeDetail.scope !== currentScope)) {
+  if (view !== 'overview' && view !== 'queue' && view !== 'settings' && currentScope && (currentScope !== prevScope || !scopeDetail || scopeDetail.scope !== currentScope)) {
     selectedRolloutFile = '';
     try {
       const detail = await callServer('memory_get_scope', { scope: currentScope });
@@ -354,6 +641,10 @@ function renderSettings(data) {
     }
   }
   $('cfgSmEnabled').checked = cfg.supermemory_enabled !== false;
+  if ($('cfgAutoUpdate')) $('cfgAutoUpdate').checked = cfg.auto_check_update !== false;
+  if ($('cfgConsolidationToast')) $('cfgConsolidationToast').checked = cfg.consolidation_toast !== false;
+  currentLang = cfg.language === 'en' ? 'en' : 'zh';
+  applyI18n();
   cfgTimeValue = cfg.schedule_time || '23:30';
   cfgModelValue = cfg.model || 'gemini-4-hydrogen-medium';
   renderTimeDropdown();
@@ -428,61 +719,133 @@ function renderSpark(el, items, valueKey, formatVal) {
   });
 }
 
+function renderUptimeStrip(host, points) {
+  if (!host) return;
+  const slice = (points || []).slice(-14);
+  if (slice.length === 0) {
+    host.innerHTML = '';
+    return;
+  }
+  const maxR = Math.max(1, ...slice.map((d) => d.rollouts || 0));
+  host.innerHTML = `<div class="uptime-strip">${slice.map((d) => {
+    const r = d.rollouts || 0;
+    const active = r > 0;
+    const h = active ? Math.max(8, Math.round((r / maxR) * 26)) : 3;
+    const tip = `${d.date} · ${active ? `${r} 条整理产出` : '无整理产出'}`;
+    return `<span class="uptime-bar${active ? ' active' : ''}" style="height:${h}px" data-tip="${escapeHtml(tip)}" aria-label="${escapeHtml(tip)}"></span>`;
+  }).join('')}</div>`;
+  const strip = host.querySelector('.uptime-strip');
+  if (strip) {
+    strip.onmousemove = (e) => {
+      const bar = e.target.closest('.uptime-bar');
+      if (bar?.dataset.tip) showHoverTip(e, bar.dataset.tip);
+      else hideHoverTip();
+    };
+    strip.onmouseleave = () => hideHoverTip();
+  }
+}
+
 function renderHeatmap() {
   const grid = $('heatmapGrid');
   const axis = $('heatmapAxis');
-  if (!grid || !axis || !overview) return;
+  if (!grid || !overview) return;
 
   const map = overview.activity_by_date || {};
-  const weeks = 53;
-  const totalCells = weeks * 7;
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const endDow = today.getDay(); // 0=Sun..6=Sat
-  const start = new Date(today);
-  start.setDate(today.getDate() - (totalCells - 1) - (6 - endDow));
+  const qStartMonth = (heatmapQuarter - 1) * 3; // 0, 3, 6, 9
 
-  const cells = [];
+  // First pass: find maxVal & activeDays across the quarter
   let maxVal = 0;
-  for (let i = 0; i < totalCells; i++) {
-    const d = new Date(start);
-    d.setDate(start.getDate() + i);
-    const yyyy = d.getFullYear();
-    const mm = String(d.getMonth() + 1).padStart(2, '0');
-    const dd = String(d.getDate()).padStart(2, '0');
-    const key = `${yyyy}-${mm}-${dd}`;
-    const info = map[key] || { rollouts: 0, bytes: 0 };
-    const val = heatmapMode === 'bytes' ? info.bytes : info.rollouts;
-    if (val > maxVal) maxVal = val;
-    cells.push({ key, label: `${mm}/${dd}`, rollouts: info.rollouts, bytes: info.bytes, val });
+  let activeDays = 0;
+  const monthBuckets = [];
+  for (let offset = 0; offset < 3; offset++) {
+    const m = qStartMonth + offset;
+    const daysInMonth = new Date(heatmapYear, m + 1, 0).getDate();
+    const firstDow = new Date(heatmapYear, m, 1).getDay();
+    const days = [];
+    let mActive = 0;
+    for (let day = 1; day <= daysInMonth; day++) {
+      const mm = String(m + 1).padStart(2, '0');
+      const dd = String(day).padStart(2, '0');
+      const key = `${heatmapYear}-${mm}-${dd}`;
+      const info = map[key] || { rollouts: 0, bytes: 0 };
+      const val = heatmapMode === 'bytes' ? info.bytes : info.rollouts;
+      if (val > maxVal) maxVal = val;
+      if (val > 0) {
+        activeDays++;
+        mActive++;
+      }
+      days.push({ day, key, rollouts: info.rollouts, bytes: info.bytes, val });
+    }
+    monthBuckets.push({ m, firstDow, days, mActive });
   }
 
-  grid.innerHTML = cells.map((c) => {
-    let style = '';
-    if (c.val > 0 && maxVal > 0) {
-      const ratio = c.val / maxVal;
-      const pct = ratio > 0.75 ? 95 : ratio > 0.45 ? 72 : ratio > 0.2 ? 48 : 30;
-      style = `style="background:color-mix(in srgb, var(--chart-1) ${pct}%, var(--subtle))"`;
-    }
-    const tip = `${c.key} · ${c.rollouts} 条记录 · ${fmtBytes(c.bytes)}`;
-    return `<span class="pt-heat-cell" ${style} data-tip="${escapeHtml(tip)}" aria-label="${escapeHtml(tip)}"></span>`;
+  if ($('heatQuarterLabel')) {
+    $('heatQuarterLabel').textContent = `${heatmapYear} Q${heatmapQuarter}`;
+  }
+  const now = new Date();
+  const curY = now.getFullYear();
+  const curQ = Math.floor(now.getMonth() / 3) + 1;
+  if ($('btnHeatNext')) {
+    $('btnHeatNext').disabled = heatmapYear > curY || (heatmapYear === curY && heatmapQuarter >= curQ);
+  }
+  if ($('heatSummaryPill')) {
+    $('heatSummaryPill').textContent = currentLang === 'en'
+      ? `${activeDays} active days`
+      : `本季 ${activeDays} 天活跃`;
+  }
+
+  const monthNamesZh = ['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月'];
+  const monthNamesEn = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const wdZh = ['日', '一', '二', '三', '四', '五', '六'];
+  const wdEn = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+  const mNames = currentLang === 'en' ? monthNamesEn : monthNamesZh;
+  const wds = currentLang === 'en' ? wdEn : wdZh;
+
+  grid.className = 'q-months';
+  grid.innerHTML = monthBuckets.map((mb) => {
+    const blanks = Array.from({ length: mb.firstDow }, () => '<span class="pt-heat-cell is-empty" aria-hidden="true"></span>').join('');
+    const dayCells = mb.days.map((c) => {
+      let style = '';
+      let cls = 'pt-heat-cell';
+      if (c.val > 0 && maxVal > 0) {
+        const ratio = c.val / maxVal;
+        const pct = ratio > 0.75 ? 92 : ratio > 0.45 ? 72 : ratio > 0.2 ? 52 : 34;
+        style = `style="background:color-mix(in srgb, var(--chart-1) ${pct}%, var(--subtle))"`;
+        cls += ' is-active';
+      }
+      const tip = `${c.key} · ${c.rollouts} 条记录 · ${fmtBytes(c.bytes)}`;
+      return `<span class="${cls}" ${style} data-tip="${escapeHtml(tip)}" aria-label="${escapeHtml(tip)}">${c.day}</span>`;
+    }).join('');
+    const subText = mb.mActive > 0
+      ? (currentLang === 'en' ? `${mb.mActive}d` : `${mb.mActive} 天`)
+      : '';
+    return `
+      <div class="q-month">
+        <div class="q-month-head"><span>${mNames[mb.m]}</span><span class="q-month-sub">${subText}</span></div>
+        <div class="q-weekdays">${wds.map((w) => `<span>${w}</span>`).join('')}</div>
+        <div class="q-days">${blanks}${dayCells}</div>
+      </div>`;
   }).join('');
 
+  if (axis) axis.innerHTML = '';
+
   grid.onmousemove = (e) => {
-    const cell = e.target.closest('.pt-heat-cell');
+    const cell = e.target.closest('.pt-heat-cell:not(.is-empty)');
     if (cell?.dataset.tip) showHoverTip(e, cell.dataset.tip);
     else hideHoverTip();
   };
   grid.onmouseleave = () => hideHoverTip();
-
-  const tickIndices = [0, 13 * 7, 26 * 7, 39 * 7, totalCells - 1];
-  axis.innerHTML = tickIndices
-    .map((idx) => `<span>${cells[Math.min(idx, cells.length - 1)]?.label || ''}</span>`)
-    .join('');
 }
 
 function renderOverview(data) {
+  const prevRunAt = lastSeenRunAt;
+  if (data.last_successful_run_at) {
+    lastSeenRunAt = data.last_successful_run_at;
+  }
   overview = data;
+  if (prevRunAt && data.last_successful_run_at && data.last_successful_run_at !== prevRunAt && data.config?.consolidation_toast !== false) {
+    showConsolidationToast(data);
+  }
   const scopes = data.scopes || [];
   const totalRollouts = scopes.reduce((a, s) => a + (s.rollout_count || 0), 0);
   const totalBytes = scopes.reduce((a, s) => a + (s.bytes || 0), 0);
@@ -501,13 +864,13 @@ function renderOverview(data) {
   const trend = data.daily_trend || [];
   renderSpark($('sparkTracked'), trend, 'rollouts', (v) => `${v} 条记录`);
   renderSpark($('sparkBytes'), trend, 'bytes', (v) => fmtBytes(v));
-  renderSpark($('sparkQueue'), trend.map((d) => ({ ...d, active: (d.rollouts || 0) > 0 ? 1 : 0 })), 'active', (v) => (v ? '有整理产出' : '无产出'));
+  renderUptimeStrip($('sparkQueue'), trend);
 
   $('modelPill').textContent = data.model === 'gemini-4-hydrogen-medium' ? 'Gemini 4 Hydrogen (Medium)' : (data.model || '');
 
   const busy = Boolean(data.lock?.active);
   $('statusPill').dataset.tone = busy ? 'busy' : 'ok';
-  $('statusText').textContent = busy ? '整理运行中…' : '运行正常';
+  $('statusText').textContent = busy ? t('status_busy') : t('status_ok');
   $('btnTrigger').disabled = busy;
   $('btnUnlock').hidden = !(data.lock?.active || data.lock?.stale);
 
@@ -552,6 +915,11 @@ function renderOverview(data) {
   const badge = $('queueBadge');
   badge.textContent = `${items.length} 条`;
   badge.dataset.tone = items.length > 0 ? 'busy' : 'ok';
+  const tabBadge = $('queueTabBadge');
+  if (tabBadge) {
+    tabBadge.textContent = String(items.length);
+    tabBadge.hidden = items.length === 0;
+  }
   const qWrap = $('queueTableWrap');
   if (items.length === 0) {
     qWrap.innerHTML = '<div class="empty">当前没有待整理的新对话</div>';
@@ -829,14 +1197,122 @@ function bindEvents() {
         schedule_time: cfgTimeValue || '23:30',
         model: cfgModelValue || 'gemini-4-hydrogen-medium',
         max_inject_bytes: Number($('cfgMaxBytes').value) || 8900,
-        global_ratio: Number($('cfgGlobalRatio').value) || 33
+        global_ratio: Number($('cfgGlobalRatio').value) || 33,
+        auto_check_update: $('cfgAutoUpdate') ? $('cfgAutoUpdate').checked : true,
+        consolidation_toast: $('cfgConsolidationToast') ? $('cfgConsolidationToast').checked : true,
+        language: currentLang
       });
-      showToast('设置已保存');
+      showToast(currentLang === 'en' ? 'Settings saved' : '设置已保存');
       await refreshAll();
     } catch (err) {
-      showToast('保存失败：' + err.message);
+      showToast((currentLang === 'en' ? 'Save failed: ' : '保存失败：') + err.message);
     }
   };
+
+  for (const btn of $('langTabs')?.querySelectorAll('.tab') || []) {
+    btn.onclick = () => {
+      currentLang = btn.dataset.lang === 'en' ? 'en' : 'zh';
+      applyI18n();
+      if (overview) renderOverview(overview);
+    };
+  }
+
+  if ($('btnCloseUpdModal')) $('btnCloseUpdModal').onclick = () => closeUpdateModal(true);
+  if ($('btnDismissUpdModal')) $('btnDismissUpdModal').onclick = () => closeUpdateModal(true);
+  if ($('updateModalBackdrop')) {
+    $('updateModalBackdrop').onclick = (e) => {
+      if (e.target === $('updateModalBackdrop')) closeUpdateModal(true);
+    };
+  }
+  if ($('btnConfirmUpdModal')) {
+    $('btnConfirmUpdModal').onclick = async () => {
+      const btn = $('btnConfirmUpdModal');
+      btn.disabled = true;
+      btn.textContent = currentLang === 'en' ? 'Updating...' : '更新中...';
+      try {
+        const tag = cachedUpdateInfo?.latest_tag || latestUpdateTag;
+        const res = await callServer('memory_apply_update', { tag });
+        closeUpdateModal(false);
+        showToast(res?.message || (currentLang === 'en' ? 'Updated! Click Hot Reload.' : '更新完成，请点击热重载'));
+      } catch (err) {
+        showToast((currentLang === 'en' ? 'Update failed: ' : '自动更新失败：') + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = t('modal_upd_now');
+      }
+    };
+  }
+  if ($('btnCloseCToast')) {
+    $('btnCloseCToast').onclick = () => $('consolidationToast')?.classList.remove('show');
+  }
+
+  if ($('btnHeatPrev')) {
+    $('btnHeatPrev').onclick = () => {
+      heatmapQuarter--;
+      if (heatmapQuarter < 1) {
+        heatmapQuarter = 4;
+        heatmapYear--;
+      }
+      renderHeatmap();
+    };
+  }
+  if ($('btnHeatNext')) {
+    $('btnHeatNext').onclick = () => {
+      const now = new Date();
+      const curY = now.getFullYear();
+      const curQ = Math.floor(now.getMonth() / 3) + 1;
+      if (heatmapYear > curY || (heatmapYear === curY && heatmapQuarter >= curQ)) return;
+      heatmapQuarter++;
+      if (heatmapQuarter > 4) {
+        heatmapQuarter = 1;
+        heatmapYear++;
+      }
+      renderHeatmap();
+    };
+  }
+
+  const closeDelScopeModal = () => {
+    if ($('deleteScopeModalBackdrop')) $('deleteScopeModalBackdrop').hidden = true;
+  };
+  if ($('btnDeleteScope')) {
+    $('btnDeleteScope').onclick = () => {
+      if (!currentScope || currentScope === 'global') return;
+      const body = $('delScopeModalBody');
+      if (body) {
+        body.innerHTML = currentLang === 'en'
+          ? `Delete local memory space <strong>${escapeHtml(currentScope)}</strong>?<br><span style="color:var(--fg-muted);font-size:12px">This removes its summary, rollouts, notes, and queued items. Cloud Supermemory data is not affected.</span>`
+          : `确认删除本地记忆空间 <strong>${escapeHtml(currentScope)}</strong>？<br><span style="color:var(--fg-muted);font-size:12px">将删除该空间的摘要、历史记录、便签及待整理队列项（不影响云端 Supermemory 数据）。</span>`;
+      }
+      if ($('deleteScopeModalBackdrop')) $('deleteScopeModalBackdrop').hidden = false;
+    };
+  }
+  if ($('btnCloseDelScopeModal')) $('btnCloseDelScopeModal').onclick = closeDelScopeModal;
+  if ($('btnCancelDelScope')) $('btnCancelDelScope').onclick = closeDelScopeModal;
+  if ($('deleteScopeModalBackdrop')) {
+    $('deleteScopeModalBackdrop').onclick = (e) => {
+      if (e.target === $('deleteScopeModalBackdrop')) closeDelScopeModal();
+    };
+  }
+  if ($('btnConfirmDelScope')) {
+    $('btnConfirmDelScope').onclick = async () => {
+      const target = currentScope;
+      if (!target || target === 'global') return;
+      const btn = $('btnConfirmDelScope');
+      btn.disabled = true;
+      try {
+        await callServer('memory_delete_scope', { scope: target });
+        closeDelScopeModal();
+        currentScope = 'global';
+        selectedRolloutFile = '';
+        showToast(currentLang === 'en' ? `Deleted space ${target}` : `已删除空间 ${target}`);
+        await refreshAll();
+      } catch (err) {
+        showToast((currentLang === 'en' ? 'Delete failed: ' : '删除失败：') + err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    };
+  }
 
   $('btnTrigger').onclick = async () => {
     try {
@@ -974,6 +1450,29 @@ async function init() {
       showToast('初始化加载失败：' + err.message);
     }
   }
+
+  if (!autoUpdateChecked && overview?.config?.auto_check_update !== false) {
+    autoUpdateChecked = true;
+    runAutoCheckUpdate(false);
+  }
+
+  if (window.__memoryAutoRefreshTimer) {
+    clearInterval(window.__memoryAutoRefreshTimer);
+  }
+  let autoRefreshInFlight = false;
+  window.__memoryAutoRefreshTimer = setInterval(async () => {
+    if (autoRefreshInFlight || document.hidden) return;
+    if (currentView === 'settings') return;
+    if (currentView === 'summary' && summaryMode === 'edit') return;
+    autoRefreshInFlight = true;
+    try {
+      await refreshAll();
+    } catch {
+      // silent background refresh
+    } finally {
+      autoRefreshInFlight = false;
+    }
+  }, 60 * 1000);
 }
 
 init().catch((err) => showToast('连接失败：' + (err?.message || err)));
