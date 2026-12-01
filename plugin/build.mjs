@@ -533,6 +533,13 @@ const html = `<!doctype html>
       filter: brightness(1.2);
     }
 
+    .tab {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      line-height: 1;
+    }
     .tab-badge {
       display: inline-flex;
       align-items: center;
@@ -540,9 +547,9 @@ const html = `<!doctype html>
       min-width: 16px;
       height: 16px;
       padding: 0 5px;
-      margin-left: 5px;
       border-radius: 9999px;
       font-size: 10.5px;
+      line-height: 1;
       font-weight: 600;
       font-variant-numeric: tabular-nums;
       background: color-mix(in srgb, var(--accent) 22%, transparent);
@@ -1411,10 +1418,6 @@ const html = `<!doctype html>
           <span class="pill" id="modelPill" data-tone="info">Gemini 4 Hydrogen Medium</span>
         </div>
         <div class="toolbar">
-          <button class="btn primary" id="btnTrigger">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="6 4 20 12 6 20 6 4"/></svg>
-            立即整理
-          </button>
           <button class="btn" id="btnUnlock" hidden>释放锁</button>
           <button class="btn" id="btnRefresh" title="刷新数据">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
@@ -1529,11 +1532,18 @@ const html = `<!doctype html>
       <!-- VIEW 1.5: PENDING QUEUE -->
       <section id="view-queue" class="card view-card" hidden>
         <div class="card-head">
-          <h2 data-i18n="queue_title">待整理队列</h2>
-          <span class="pill" id="queueBadge">0 条</span>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <h2 data-i18n="queue_title">待整理队列</h2>
+            <span class="pill" id="queueBadge">0 条</span>
+          </div>
+          <div class="tabs" id="queueSubTabs">
+            <button type="button" class="tab" data-qtab="pending" aria-selected="true" data-i18n="qtab_pending">待整理</button>
+            <button type="button" class="tab" data-qtab="ignored" aria-selected="false"><span data-i18n="qtab_ignored">已屏蔽</span><span class="tab-badge" id="ignoredCountBadge" hidden>0</span></button>
+          </div>
         </div>
         <div class="card-body scroll" style="padding:0">
           <div class="table-wrap" id="queueTableWrap"></div>
+          <div class="table-wrap" id="ignoredTableWrap" hidden></div>
         </div>
       </section>
 
