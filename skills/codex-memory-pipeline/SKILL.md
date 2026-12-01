@@ -22,7 +22,7 @@ You are running the offline memory consolidation pipeline for Antigravity. Follo
 Run the local engine script to obtain pending work (pass your own conversation ID if known to `--exclude-conversation`):
 
 ```pwsh
-node "C:\Users\dzc\.gemini\config\scripts\memory-engine.mjs" scan --acquire-lock --idle-seconds=120 --limit=8
+node C:\Users\dzc\.gemini\config\scripts\memory-engine.mjs scan --acquire-lock --idle-seconds=120 --limit=8
 ```
 
 *(For an explicit manual test run on recent conversations, `--idle-seconds=0` may be used.)*
@@ -35,7 +35,7 @@ Inspect the returned JSON:
 
 If `tasks` is empty AND `ad_hoc_notes` is empty AND `access_denied_count` is 0, immediately run:
 ```pwsh
-node "C:\Users\dzc\.gemini\config\scripts\memory-engine.mjs" finish-run
+node C:\Users\dzc\.gemini\config\scripts\memory-engine.mjs finish-run
 ```
 and stop.
 
@@ -53,7 +53,7 @@ Process each item in `tasks` **one by one** (so watermarks advance atomically an
      - Do **not** create a file or call Supermemory.
      - Advance the watermark immediately:
        ```pwsh
-       node "C:\Users\dzc\.gemini\config\scripts\memory-engine.mjs" commit --conversation-id="<id>" --namespace="<ns>" --last-line=<to_line> --mtime-ms=<mtime_ms> --skipped
+       node C:\Users\dzc\.gemini\config\scripts\memory-engine.mjs commit --conversation-id="<id>" --namespace="<ns>" --last-line=<to_line> --mtime-ms=<mtime_ms> --skipped
        ```
      - Continue to the next task.
 
@@ -77,7 +77,7 @@ Process each item in `tasks` **one by one** (so watermarks advance atomically an
 
 4. **Atomically Commit Watermark**:
    ```pwsh
-   node "C:\Users\dzc\.gemini\config\scripts\memory-engine.mjs" commit --conversation-id="<id>" --namespace="<ns>" --summary-file="<absolute_summary_path>" --last-line=<to_line> --mtime-ms=<mtime_ms>
+   node C:\Users\dzc\.gemini\config\scripts\memory-engine.mjs commit --conversation-id="<id>" --namespace="<ns>" --summary-file="<absolute_summary_path>" --last-line=<to_line> --mtime-ms=<mtime_ms>
    ```
 
 Track which scopes (`global` and which `<namespace>` directories) had new/updated rollout summaries or ad-hoc notes.
@@ -85,7 +85,7 @@ Track which scopes (`global` and which `<namespace>` directories) had new/update
 5. **Drain Remaining Batches (Multi-Round Loop)**:
    - After finishing all `tasks` in the current batch, if `has_more` is `true` (or `remaining_candidates > 0`), run `scan` again **without** `--acquire-lock` (the lock is already held):
      ```pwsh
-     node "C:\Users\dzc\.gemini\config\scripts\memory-engine.mjs" scan --idle-seconds=120 --limit=8
+     node C:\Users\dzc\.gemini\config\scripts\memory-engine.mjs scan --idle-seconds=120 --limit=8
      ```
    - Repeat Step 2 for each subsequent batch until `tasks` is empty and `has_more` is `false` (do **not** leave pending queued conversations behind). Only proceed to Step 3 (Phase 2) once all batches are drained.
 
@@ -144,6 +144,6 @@ For each affected `<namespace>`, read its existing `memory_summary.md` (if any),
 
 Always finish by running:
 ```pwsh
-node "C:\Users\dzc\.gemini\config\scripts\memory-engine.mjs" finish-run
+node C:\Users\dzc\.gemini\config\scripts\memory-engine.mjs finish-run
 ```
 Then report a brief summary: how many conversations were scanned/updated/skipped, which `memory_summary.md` files were refreshed, and how many facts were synced to Supermemory.
