@@ -184,6 +184,17 @@ async function main() {
   if (sidecarExists && !overwriteExisting) {
     log(`跳过定时任务配置（已存在）: ${SIDECAR_FILE}`);
   } else {
+    const withReal = (p) => {
+      const out = [p];
+      try {
+        const real = fs.realpathSync(p);
+        if (real && real !== p) out.push(real);
+      } catch { /* ignore if not created yet */ }
+      return out;
+    };
+    const scriptDir = path.dirname(SCRIPT_DST);
+    const skillDir = path.dirname(SKILL_DST);
+    const wsDirs = [...new Set([...withReal(MEMORIES_DIR), ...withReal(BRAIN_DIR), ...withReal(scriptDir)])];
     const sidecarConfig = {
       builtin: 'schedule',
       args: [
@@ -199,18 +210,14 @@ async function main() {
       display_name: 'Memory Consolidation',
       description: 'Every night at 23:30 (Asia/Shanghai), runs the offline memory consolidation pipeline.',
       agent_permissions: {
-        workspace_uris: [
-          pathToFileURL(MEMORIES_DIR).href,
-          pathToFileURL(BRAIN_DIR).href,
-          pathToFileURL(path.dirname(SCRIPT_DST)).href
-        ],
+        workspace_uris: wsDirs.map((d) => pathToFileURL(d).href),
         access_grants: [
-          `command(node ${SCRIPT_DST})`,
-          `read_file(${path.dirname(SCRIPT_DST)})`,
-          `read_file(${MEMORIES_DIR})`,
-          `write_file(${MEMORIES_DIR})`,
-          `read_file(${BRAIN_DIR})`,
-          `read_file(${path.dirname(SKILL_DST)})`,
+          ...withReal(SCRIPT_DST).map((p) => `command(node ${p})`),
+          ...withReal(scriptDir).map((p) => `read_file(${p})`),
+          ...withReal(MEMORIES_DIR).map((p) => `read_file(${p})`),
+          ...withReal(MEMORIES_DIR).map((p) => `write_file(${p})`),
+          ...withReal(BRAIN_DIR).map((p) => `read_file(${p})`),
+          ...withReal(skillDir).map((p) => `read_file(${p})`),
           'mcp(supermemory/add_memory)',
           'mcp(supermemory/get_profile)',
           'mcp(supermemory/search_memory)',
