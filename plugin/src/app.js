@@ -8,6 +8,7 @@ const app = new App({ name: 'Memory', version: '1.0.0' }, {});
 
 let currentView = 'overview';
 let currentScope = 'global';
+let queueSubView = 'pending';
 let summaryMode = 'preview';
 let heatmapMode = 'rollouts';
 const _nowInit = new Date();
@@ -38,7 +39,12 @@ const I18N = {
     del_scope_title: '删除记忆空间',
     btn_cancel: '取消',
     btn_confirm_del: '确认删除',
-    btn_trigger: '立即整理',
+    qtab_pending: '待整理',
+    qtab_ignored: '已屏蔽',
+    set_ignore_card: '屏蔽项目 / 工作区',
+    set_ignore_title: '不收集记忆的项目空间',
+    set_ignore_desc: '加入屏蔽列表的项目/工作区（如文件夹名小写）将跳过入队与扫描，不再收集记忆',
+    btn_add_ignore_scope: '添加屏蔽',
     btn_unlock: '释放锁',
     btn_refresh: '刷新',
     btn_hot_reload: '热重载',
@@ -104,7 +110,12 @@ const I18N = {
     del_scope_title: 'Delete Memory Space',
     btn_cancel: 'Cancel',
     btn_confirm_del: 'Delete',
-    btn_trigger: 'Consolidate',
+    qtab_pending: 'Pending',
+    qtab_ignored: 'Ignored',
+    set_ignore_card: 'Ignored Projects / Workspaces',
+    set_ignore_title: 'Exclude Project Spaces from Memory',
+    set_ignore_desc: 'Projects listed here (lowercase folder/namespace name) will be skipped during enqueue and scan',
+    btn_add_ignore_scope: 'Add',
     btn_unlock: 'Unlock',
     btn_refresh: 'Refresh',
     btn_hot_reload: 'Hot Reload',
@@ -185,7 +196,6 @@ function applyI18n() {
   for (const btn of $('mainTabs')?.querySelectorAll('.tab') || []) {
     if (tabMap[btn.dataset.view]) btn.textContent = t(tabMap[btn.dataset.view]);
   }
-  setBtnTextKeepSvg($('btnTrigger'), t('btn_trigger'));
   if ($('btnUnlock')) $('btnUnlock').textContent = t('btn_unlock');
   setBtnTextKeepSvg($('btnRefresh'), t('btn_refresh'));
   setBtnTextKeepSvg($('btnHotReload'), t('btn_hot_reload'));
@@ -871,7 +881,6 @@ function renderOverview(data) {
   const busy = Boolean(data.lock?.active);
   $('statusPill').dataset.tone = busy ? 'busy' : 'ok';
   $('statusText').textContent = busy ? t('status_busy') : t('status_ok');
-  $('btnTrigger').disabled = busy;
   $('btnUnlock').hidden = !(data.lock?.active || data.lock?.stale);
 
   const names = scopes.map((s) => s.name);
@@ -922,32 +931,152 @@ function renderOverview(data) {
   }
   const qWrap = $('queueTableWrap');
   if (items.length === 0) {
-    qWrap.innerHTML = '<div class="empty">当前没有待整理的新对话</div>';
+    qWrap.innerHTML = `<div class="empty">${currentLang === 'en' ? 'No pending conversations to consolidate' : '当前没有待整理的新对话'}</div>`;
   } else {
     qWrap.innerHTML = `
       <table class="queue-table">
         <colgroup>
           <col />
-          <col style="width:190px" />
-          <col style="width:120px" />
+          <col style="width:155px" />
+          <col style="width:100px" />
+          <col style="width:154px" />
         </colgroup>
-        <thead><tr><th>会话名称</th><th>空间</th><th class="num">登记时间</th></tr></thead>
+        <thead><tr><th>${t('th_conv')}</th><th>${t('th_scope')}</th><th class="num">${t('th_time')}</th><th class="num">${currentLang === 'en' ? 'Ignore' : '屏蔽'}</th></tr></thead>
         <tbody>
           ${items.map((it) => {
             const fullTitle = (it.title || it.conversation_id || '').trim();
+            const ns = it.namespace || 'global';
             const tip = it.title && it.title !== it.conversation_id
               ? `${fullTitle}\nID: ${it.conversation_id}`
               : it.conversation_id;
             return `
             <tr>
               <td class="queue-title-cell"><span class="queue-title" title="${escapeHtml(tip)}">${escapeHtml(fullTitle)}</span></td>
-              <td class="queue-scope-cell"><span class="scope-tag" data-tone="${getScopeTone(it.namespace || 'global')}"><span class="dot"></span>${escapeHtml(it.namespace || 'global')}</span></td>
+              <td class="queue-scope-cell"><span class="scope-tag" data-tone="${getScopeTone(ns)}"><span class="dot"></span>${escapeHtml(ns)}</span></td>
               <td class="num queue-time-cell" style="color:var(--fg-muted)">${fmtTime(it.queued_at)}</td>
+              <td class="num" style="white-space:nowrap">
+                <button type="button" class="btn btn-ignore-conv" style="height:24px;padding:0 7px;font-size:11px" data-id="${escapeHtml(it.conversation_id)}" data-title="${escapeHtml(fullTitle)}" data-ns="${escapeHtml(ns)}">${currentLang === 'en' ? 'Chat' : '屏蔽对话'}</button>
+                ${ns !== 'global' ? `<button type="button" class="btn btn-ignore-scope" style="height:24px;padding:0 7px;font-size:11px;margin-left:4px" data-ns="${escapeHtml(ns)}">${currentLang === 'en' ? 'Space' : '屏蔽空间'}</button>` : ''}
+              </td>
             </tr>`;
           }).join('')}
         </tbody>
       </table>
     `;
+    for (const btn of qWrap.querySelectorAll('.btn-ignore-conv')) {
+      btn.onclick = async () => {
+        btn.disabled = true;
+        try {
+          await callServer('memory_ignore_conversation', {
+            conversation_id: btn.dataset.id,
+            title: btn.dataset.title,
+            namespace: btn.dataset.ns
+          });
+          showToast(currentLang === 'en' ? 'Conversation ignored' : '已屏蔽该对话，不再收集记忆');
+          await refreshAll();
+        } catch (err) {
+          showToast((currentLang === 'en' ? 'Failed: ' : '操作失败：') + err.message);
+          btn.disabled = false;
+        }
+      };
+    }
+    for (const btn of qWrap.querySelectorAll('.btn-ignore-scope')) {
+      btn.onclick = async () => {
+        const ns = (btn.dataset.ns || '').trim().toLowerCase();
+        if (!ns || ns === 'global') return;
+        btn.disabled = true;
+        const cur = overview?.config?.ignored_scopes || [];
+        const next = cur.includes(ns) ? cur : [...cur, ns];
+        try {
+          await callServer('memory_save_config', { ignored_scopes: next });
+          showToast(currentLang === 'en' ? `Excluded space ${ns}` : `已屏蔽项目空间：${ns}`);
+          await refreshAll();
+        } catch (err) {
+          showToast((currentLang === 'en' ? 'Failed: ' : '操作失败：') + err.message);
+          btn.disabled = false;
+        }
+      };
+    }
+  }
+
+  // Ignored tab (both ignored project spaces + ignored conversations)
+  const ignoredItems = data.ignored_items || [];
+  const ignoredScopes = data.config?.ignored_scopes || [];
+  const totalIgnored = ignoredItems.length + ignoredScopes.length;
+  const ignBadge = $('ignoredCountBadge');
+  if (ignBadge) {
+    ignBadge.textContent = String(totalIgnored);
+    ignBadge.hidden = totalIgnored === 0;
+  }
+  const ignWrap = $('ignoredTableWrap');
+  if (ignWrap) {
+    const scopesBarHtml = ignoredScopes.length > 0 ? `
+      <div style="padding:12px 16px;border-bottom:1px solid var(--border-soft);display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <span style="font-size:12px;color:var(--fg-muted);font-weight:500">${currentLang === 'en' ? 'Ignored spaces:' : '已屏蔽空间：'}</span>
+        ${ignoredScopes.map((sc) => `
+          <span class="pill" data-tone="busy" style="gap:6px;padding-right:6px">
+            <span>${escapeHtml(sc)}</span>
+            <button type="button" class="btn-rm-ign-scope" data-scope="${escapeHtml(sc)}" style="border:none;background:transparent;color:inherit;cursor:pointer;padding:0 2px;font-size:13px;line-height:1" aria-label="Remove">×</button>
+          </span>
+        `).join('')}
+      </div>
+    ` : '';
+
+    if (ignoredItems.length === 0 && ignoredScopes.length === 0) {
+      ignWrap.innerHTML = `<div class="empty">${currentLang === 'en' ? 'No ignored conversations or spaces' : '当前没有已屏蔽的对话或空间'}</div>`;
+    } else if (ignoredItems.length === 0) {
+      ignWrap.innerHTML = scopesBarHtml + `<div class="empty">${currentLang === 'en' ? 'No ignored conversations' : '暂无单独屏蔽的对话'}</div>`;
+    } else {
+      ignWrap.innerHTML = scopesBarHtml + `
+        <table class="queue-table">
+          <colgroup>
+            <col />
+            <col style="width:170px" />
+            <col style="width:110px" />
+            <col style="width:92px" />
+          </colgroup>
+          <thead><tr><th>${t('th_conv')}</th><th>${t('th_scope')}</th><th class="num">${currentLang === 'en' ? 'Ignored At' : '屏蔽时间'}</th><th class="num"></th></tr></thead>
+          <tbody>
+            ${ignoredItems.map((it) => {
+              const fullTitle = (it.title || it.conversation_id || '').trim();
+              return `
+              <tr>
+                <td class="queue-title-cell"><span class="queue-title" title="${escapeHtml(it.conversation_id)}">${escapeHtml(fullTitle)}</span></td>
+                <td class="queue-scope-cell"><span class="scope-tag" data-tone="${getScopeTone(it.namespace || 'global')}"><span class="dot"></span>${escapeHtml(it.namespace || 'global')}</span></td>
+                <td class="num queue-time-cell" style="color:var(--fg-muted)">${fmtTime(it.ignored_at)}</td>
+                <td class="num"><button type="button" class="btn btn-unignore-conv" style="height:24px;padding:0 8px;font-size:11.5px" data-id="${escapeHtml(it.conversation_id)}">${currentLang === 'en' ? 'Restore' : '取消屏蔽'}</button></td>
+              </tr>`;
+            }).join('')}
+          </tbody>
+        </table>
+      `;
+    }
+    for (const btn of ignWrap.querySelectorAll('.btn-unignore-conv')) {
+      btn.onclick = async () => {
+        btn.disabled = true;
+        try {
+          await callServer('memory_unignore_conversation', { conversation_id: btn.dataset.id });
+          showToast(currentLang === 'en' ? 'Conversation restored' : '已取消屏蔽');
+          await refreshAll();
+        } catch (err) {
+          showToast((currentLang === 'en' ? 'Failed: ' : '操作失败：') + err.message);
+          btn.disabled = false;
+        }
+      };
+    }
+    for (const btn of ignWrap.querySelectorAll('.btn-rm-ign-scope')) {
+      btn.onclick = async () => {
+        const target = btn.dataset.scope;
+        const next = ignoredScopes.filter((s) => s !== target);
+        try {
+          await callServer('memory_save_config', { ignored_scopes: next });
+          showToast(currentLang === 'en' ? `Restored space ${target}` : `已取消屏蔽空间：${target}`);
+          await refreshAll();
+        } catch (err) {
+          showToast((currentLang === 'en' ? 'Failed: ' : '保存失败：') + err.message);
+        }
+      };
+    }
   }
 }
 
@@ -1246,6 +1375,49 @@ function bindEvents() {
     $('btnCloseCToast').onclick = () => $('consolidationToast')?.classList.remove('show');
   }
 
+  for (const btn of $('queueSubTabs')?.querySelectorAll('.tab') || []) {
+    btn.onclick = () => {
+      queueSubView = btn.dataset.qtab === 'ignored' ? 'ignored' : 'pending';
+      for (const b of $('queueSubTabs').querySelectorAll('.tab')) {
+        b.setAttribute('aria-selected', b.dataset.qtab === queueSubView ? 'true' : 'false');
+      }
+      if ($('queueTableWrap')) $('queueTableWrap').hidden = queueSubView !== 'pending';
+      if ($('ignoredTableWrap')) $('ignoredTableWrap').hidden = queueSubView !== 'ignored';
+    };
+  }
+
+  const addIgnoredScope = async () => {
+    const input = $('ignoredScopeInput');
+    const val = (input?.value || '').trim().toLowerCase();
+    if (!val) return;
+    if (val === 'global') {
+      showToast(currentLang === 'en' ? 'Cannot ignore global space' : '不能屏蔽 global 全局空间');
+      return;
+    }
+    const cur = overview?.config?.ignored_scopes || [];
+    if (cur.includes(val)) {
+      input.value = '';
+      return;
+    }
+    try {
+      await callServer('memory_save_config', { ignored_scopes: [...cur, val] });
+      input.value = '';
+      showToast(currentLang === 'en' ? `Excluded ${val}` : `已屏蔽项目空间：${val}`);
+      await refreshAll();
+    } catch (err) {
+      showToast((currentLang === 'en' ? 'Failed: ' : '保存失败：') + err.message);
+    }
+  };
+  if ($('btnAddIgnoredScope')) $('btnAddIgnoredScope').onclick = addIgnoredScope;
+  if ($('ignoredScopeInput')) {
+    $('ignoredScopeInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        addIgnoredScope();
+      }
+    });
+  }
+
   if ($('btnHeatPrev')) {
     $('btnHeatPrev').onclick = () => {
       heatmapQuarter--;
@@ -1313,16 +1485,6 @@ function bindEvents() {
       }
     };
   }
-
-  $('btnTrigger').onclick = async () => {
-    try {
-      const res = await callServer('memory_trigger_consolidation', {});
-      showToast(res?.started ? '已启动后台整理（Gemini 4 Hydrogen Medium）' : (res?.reason || '未触发'));
-      await refreshAll();
-    } catch (err) {
-      showToast('触发失败：' + err.message);
-    }
-  };
 
   $('btnUnlock').onclick = async () => {
     try {

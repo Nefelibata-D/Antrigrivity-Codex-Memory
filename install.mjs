@@ -201,10 +201,12 @@ async function main() {
       agent_permissions: {
         workspace_uris: [
           pathToFileURL(MEMORIES_DIR).href,
-          pathToFileURL(BRAIN_DIR).href
+          pathToFileURL(BRAIN_DIR).href,
+          pathToFileURL(path.dirname(SCRIPT_DST)).href
         ],
         access_grants: [
           `command(node ${SCRIPT_DST})`,
+          `read_file(${path.dirname(SCRIPT_DST)})`,
           `read_file(${MEMORIES_DIR})`,
           `write_file(${MEMORIES_DIR})`,
           `read_file(${BRAIN_DIR})`,

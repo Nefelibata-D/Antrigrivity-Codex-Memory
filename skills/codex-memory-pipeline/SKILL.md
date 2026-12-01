@@ -71,8 +71,8 @@ Process each item in `tasks` **one by one** (so watermarks advance atomically an
 3. **Dual-Write Incremental Facts to Supermemory**:
    - Distill **only the newly extracted durable facts** from this delta (preferences explicitly stated by user, durable project/architecture decisions, non-obvious root causes/fixes, domain rules) into 1–3 concise, self-contained factual entries.
    - Call `supermemory` → `add_memory` (remember: reuse `conversation_id` returned from the first `supermemory` call in this session; never issue parallel Supermemory calls before obtaining it):
-     - Project facts: pass `namespace: "<namespace>"` (skip if `namespace` is `"global"`).
-     - Global user preferences: omit `namespace`.
+     - **Project facts**: pass `namespace: "<namespace>"` (skip if `namespace` is `"global"`).
+     - **Global / cross-project signals**: even when the conversation belongs to a project `<namespace>`, check whether the delta reveals a durable cross-project fact (an explicitly stated global preference, a recurring collaboration/coding/UI habit, or a long-lived workstation environment constraint). If so, also write it to the default global space (omit `namespace`) and mark `global` as an affected scope. Never promote transient version numbers, one-off local patches, or single-plugin/single-project implementation details to global.
    - If this delta only contains transient task progress without durable standalone facts, skip the Supermemory call to preserve free-tier quota.
 
 4. **Atomically Commit Watermark**:
@@ -97,19 +97,24 @@ If **no** rollout summaries were written/updated and **no** `ad_hoc_notes` exist
 
 Otherwise, update only the affected summary files:
 
-### 0. Pull Mature Cloud Synthesis from Supermemory (Bidirectional Backflow)
-Because Supermemory extracts and synthesizes facts asynchronously (so facts just added in Step 2 may not be indexed yet), call `supermemory` → `get_profile` (reusing the session's `conversation_id`) once for the default global space and once for each affected project `<namespace>`.
-- Compare the returned cloud Static/Dynamic Profile against the local `memory_summary.md`.
-- Absorb any genuinely useful, well-supported long-term preferences or cross-session patterns that are missing locally—while still obeying anti-overgeneralization and never restoring claims that local `ad_hoc_notes` or newer rollouts explicitly corrected or deleted.
+### 0. Bidirectional Supermemory Sync (Backflow + Prune)
+Because Supermemory extracts and synthesizes facts asynchronously (so facts just added in Step 2 may not be indexed yet), call `supermemory` → `get_profile` (reusing the session's `conversation_id`) once for the default global space (omit `namespace`) and once for each affected project `<namespace>`.
+- **Cloud → Local (Backflow)**: Compare the returned cloud Stable/Recent Context against the local `memory_summary.md`. Absorb genuinely useful, well-supported long-term preferences or cross-session patterns that are missing locally—while still obeying anti-overgeneralization and never restoring claims that local `ad_hoc_notes` or newer rollouts explicitly corrected or deleted.
+- **Local → Cloud (Prune & Supersede)**: Whenever a local `ad_hoc_note`, newer rollout, or global-hygiene audit removes or supersedes a stale/outdated fact that still shows up in `get_profile`, find its memory ID with `supermemory` → `search_memory` and remove it via `supermemory` → `forget_memory` so future backflow runs do not resurrect it.
 
 ### A. Global Summary (`C:\Users\dzc\.gemini\config\memories\global\memory_summary.md`, **strictly ≤ 3,000 UTF-8 bytes**)
-Update when global preferences, user profile facts, cross-project tips, or `global/ad_hoc_notes/` changed. Format:
+**Audit on every active Phase 2 run** (not only when `global` has its own rollouts): read `global/memory_summary.md` alongside the default-space `get_profile` and the newly updated project summaries, then update `global/memory_summary.md` whenever there is anything to add, promote, refresh, or prune:
+- **Cross-project promotion**: If a user preference, workflow habit, or design/coding convention shows up across ≥ 2 distinct projects, promote a concise, reusable rule into `global/memory_summary.md` and sync it to Supermemory's default space (`add_memory` without `namespace`).
+- **Strict inclusion / exclusion boundary**:
+  - **Include**: Stable user profile (OS, workspace layout, primary tech stacks), explicitly stated or cross-project verified collaboration/UI/coding preferences, and long-lived global environment invariants (e.g., `.gemini` symlink setup).
+  - **Exclude (actively prune if present)**: Volatile software/plugin version numbers, one-off local patches, single-plugin quirks, or project-specific implementation details that belong in `projects/<namespace>/memory_summary.md`.
+- Apply and delete any processed files in `global/ad_hoc_notes/`. Format:
 ```markdown
 ## User Profile
 - ...
 
 ## User preferences
-- (Only explicitly stated defaults or patterns supported across distinct tasks)
+- (Only explicitly stated defaults or patterns supported across distinct tasks/projects)
 
 ## General Tips
 - ...

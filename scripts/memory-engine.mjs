@@ -342,21 +342,45 @@ function shouldTriggerCatchup(state, queue) {
   return overdue;
 }
 
+function resolveAgentApiInvocation(subArgs) {
+  const binDir = path.join(HOME, '.gemini', 'antigravity', 'bin');
+  if (process.platform === 'win32') {
+    const batPath = path.join(binDir, 'agentapi.bat');
+    if (fs.existsSync(batPath)) {
+      const batText = readTextIfExists(batPath);
+      const match = batText.match(/"([^"]+language_server\.exe)"\s+agentapi/i);
+      if (match && match[1] && fs.existsSync(match[1])) {
+        return { command: match[1], args: ['agentapi', ...subArgs] };
+      }
+    }
+    const localAppData = process.env.LOCALAPPDATA || path.join(HOME, 'AppData', 'Local');
+    const defaultExe = path.join(localAppData, 'Programs', 'antigravity', 'resources', 'bin', 'language_server.exe');
+    if (fs.existsSync(defaultExe)) {
+      return { command: defaultExe, args: ['agentapi', ...subArgs] };
+    }
+    return { command: 'agentapi', args: subArgs };
+  }
+  const unixBin = path.join(binDir, 'agentapi');
+  return { command: fs.existsSync(unixBin) ? unixBin : 'agentapi', args: subArgs };
+}
+
 function spawnCatchupRun() {
   if (!acquireLock('session-start-catchup')) return false;
   const cfg = loadConfig();
-  const prompt = `${CONSOLIDATION_MARKER} Follow the codex-memory-pipeline skill at C:\\Users\\dzc\\.gemini\\config\\skills\\codex-memory-pipeline\\SKILL.md to run a missed-schedule memory consolidation now.`;
+  const skillPath = path.join(CONFIG_DIR, 'skills', 'codex-memory-pipeline', 'SKILL.md');
+  const prompt = `${CONSOLIDATION_MARKER} Follow the codex-memory-pipeline skill at ${skillPath} to run a missed-schedule memory consolidation now.`;
   try {
-    const child = spawn(
-      'agentapi',
-      ['new-conversation', `--model=${cfg.model}`, '--title=Memory Catch-up Consolidation', '--', prompt],
-      {
-        detached: true,
-        stdio: 'ignore',
-        windowsHide: true,
-        shell: process.platform === 'win32'
-      }
-    );
+    const subArgs = ['new-conversation', `--model=${cfg.model}`, '--title=Memory Catch-up Consolidation', '--', prompt];
+    const { command, args } = resolveAgentApiInvocation(subArgs);
+    const child = spawn(command, args, {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true,
+      shell: false
+    });
+    child.on('error', () => {
+      releaseLock();
+    });
     child.unref();
     return true;
   } catch {
@@ -534,6 +558,18 @@ async function fetchConversationTitleFromLS(convId) {
   }
 }
 
+function getIgnoredScopesSet() {
+  try {
+    const p = path.join(MEMORIES_DIR, 'config.json');
+    if (!fs.existsSync(p)) return new Set();
+    const cfg = JSON.parse(fs.readFileSync(p, 'utf8'));
+    const list = Array.isArray(cfg?.ignored_scopes) ? cfg.ignored_scopes : [];
+    return new Set(list.map((s) => String(s || '').trim().toLowerCase()).filter(Boolean));
+  } catch {
+    return new Set();
+  }
+}
+
 async function cmdEnqueue() {
   ensureBaseLayout();
   const payload = await readStdinJson();
@@ -553,6 +589,10 @@ async function cmdEnqueue() {
 
   const ws = (Array.isArray(payload.workspacePaths) && payload.workspacePaths[0]) || payload.cwd || '';
   const ns = normalizeNamespace(ws);
+  if (getIgnoredScopesSet().has(String(ns || '').toLowerCase())) {
+    process.stdout.write(JSON.stringify({ decision: 'allow' }));
+    return;
+  }
   const transcriptPath = resolveCompactTranscriptPath(convId, payload.transcriptPath);
 
   const dbMeta = await lookupConversationMetaFromDB(convId);
@@ -752,6 +792,7 @@ function cmdScan(argv) {
   }
 
   // Pick readable source (prefer newer between brain & staging, falling back to staging if brain read is denied)
+  const brainDirExists = fs.existsSync(BRAIN_DIR);
   const enriched = [];
   for (const c of candidates.values()) {
     if (c.conversation_id === excludeConvId) continue;
@@ -760,6 +801,14 @@ function cmdScan(argv) {
         delete queue.items[c.conversation_id];
         queueChanged = true;
       }
+      continue;
+    }
+    if (brainDirExists && !fs.existsSync(path.join(BRAIN_DIR, c.conversation_id))) {
+      if (queue.items[c.conversation_id]) {
+        delete queue.items[c.conversation_id];
+        queueChanged = true;
+      }
+      removeStagedTranscript(c.conversation_id);
       continue;
     }
 
@@ -862,6 +911,14 @@ function cmdScan(argv) {
     }
 
     const ns = item.namespace || prev?.namespace || inferNamespaceFromLines(lines);
+    if (getIgnoredScopesSet().has(String(ns || '').toLowerCase())) {
+      if (queue.items[item.conversation_id]) {
+        delete queue.items[item.conversation_id];
+        queueChanged = true;
+      }
+      removeStagedTranscript(item.conversation_id);
+      continue;
+    }
     const existingPath = prev?.summary_file || '';
     const existingContent = existingPath ? readTextIfExists(existingPath) : '';
     const dateStr = new Date(item.mtime_ms).toISOString().slice(0, 10);

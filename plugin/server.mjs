@@ -9,7 +9,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { spawn } from 'node:child_process';
 import { execFileSync } from 'node:child_process';
 import readline from 'node:readline';
 
@@ -43,7 +42,8 @@ const DEFAULT_CONFIG = {
   global_ratio: 33,
   auto_check_update: true,
   consolidation_toast: true,
-  language: 'zh'
+  language: 'zh',
+  ignored_scopes: []
 };
 const LOCK_TTL_MS = 30 * 60 * 1000;
 
@@ -68,12 +68,18 @@ function loadConfig() {
     project_budget,
     auto_check_update: typeof raw.auto_check_update === 'boolean' ? raw.auto_check_update : DEFAULT_CONFIG.auto_check_update,
     consolidation_toast: typeof raw.consolidation_toast === 'boolean' ? raw.consolidation_toast : DEFAULT_CONFIG.consolidation_toast,
-    language
+    language,
+    ignored_scopes: Array.isArray(raw.ignored_scopes)
+      ? [...new Set(raw.ignored_scopes.map((s) => String(s || '').trim().toLowerCase()).filter(Boolean))]
+      : []
   };
 }
 
 function saveConfig(patch = {}) {
   const cur = loadConfig();
+  const nextIgnoredScopes = Array.isArray(patch.ignored_scopes)
+    ? [...new Set(patch.ignored_scopes.map((s) => String(s || '').trim().toLowerCase()).filter(Boolean))]
+    : cur.ignored_scopes;
   const next = {
     supermemory_enabled: typeof patch.supermemory_enabled === 'boolean' ? patch.supermemory_enabled : cur.supermemory_enabled,
     schedule_time: typeof patch.schedule_time === 'string' && /^\d{2}:\d{2}$/.test(patch.schedule_time) ? patch.schedule_time : cur.schedule_time,
@@ -86,7 +92,8 @@ function saveConfig(patch = {}) {
       : cur.global_ratio,
     auto_check_update: typeof patch.auto_check_update === 'boolean' ? patch.auto_check_update : cur.auto_check_update,
     consolidation_toast: typeof patch.consolidation_toast === 'boolean' ? patch.consolidation_toast : cur.consolidation_toast,
-    language: patch.language === 'en' || patch.language === 'zh' ? patch.language : cur.language
+    language: patch.language === 'en' || patch.language === 'zh' ? patch.language : cur.language,
+    ignored_scopes: nextIgnoredScopes
   };
   writeJsonAtomic(CONFIG_FILE, next);
   return loadConfig();
@@ -362,23 +369,70 @@ async function getOverview() {
     };
   });
 
+  const ignoredScopesSet = new Set((cfg.ignored_scopes || []).map((s) => s.toLowerCase()));
+  if (fs.existsSync(BRAIN_DIR) && queue.items && typeof queue.items === 'object') {
+    let qPruned = false;
+    for (const id of Object.keys(queue.items)) {
+      if (!fs.existsSync(path.join(BRAIN_DIR, id))) {
+        delete queue.items[id];
+        qPruned = true;
+        const sf = path.join(STAGING_DIR, `${id}.jsonl`);
+        if (fs.existsSync(sf)) {
+          try { fs.unlinkSync(sf); } catch {}
+        }
+      }
+    }
+    if (qPruned) {
+      try { writeJsonAtomic(QUEUE_FILE, queue); } catch {}
+    }
+  }
   const rawQueueItems = Object.values(queue.items || {});
-  const ids = rawQueueItems.map((it) => it.conversation_id);
+  if (fs.existsSync(BRAIN_DIR) && state.ignored && typeof state.ignored === 'object') {
+    let pruned = false;
+    for (const [id, meta] of Object.entries(state.ignored)) {
+      if (meta && typeof meta === 'object' && meta.reason === 'user_ignored') {
+        const brainExists = fs.existsSync(path.join(BRAIN_DIR, id));
+        const stagedExists = fs.existsSync(path.join(STAGING_DIR, `${id}.jsonl`));
+        if (!brainExists && !stagedExists) {
+          delete state.ignored[id];
+          pruned = true;
+        }
+      }
+    }
+    if (pruned) {
+      try { writeJsonAtomic(STATE_FILE, state); } catch {}
+    }
+  }
+  const userIgnoredEntries = Object.entries(state.ignored || {})
+    .filter(([, meta]) => meta && typeof meta === 'object' && meta.reason === 'user_ignored');
+  const ids = [...new Set([
+    ...rawQueueItems.map((it) => it.conversation_id),
+    ...userIgnoredEntries.map(([id]) => id)
+  ])];
   const dbMetaMap = await fetchConversationMetaFromDB(ids);
   const missingIds = ids.filter((id) => !dbMetaMap.get(id)?.title);
   const lsTitleMap = missingIds.length > 0 ? await fetchConversationTitlesFromLS(missingIds) : new Map();
   const queueItems = rawQueueItems
-    .filter((it) => !state.ignored?.[it.conversation_id] && !dbMetaMap.get(it.conversation_id)?.isSubagent)
+    .filter((it) => !state.ignored?.[it.conversation_id] && !ignoredScopesSet.has(String(it.namespace || '').toLowerCase()) && !dbMetaMap.get(it.conversation_id)?.isSubagent)
     .map((it) => ({
       ...it,
       title: resolveConversationTitle(it, dbMetaMap, lsTitleMap)
     }));
+  const ignoredItems = userIgnoredEntries
+    .map(([id, meta]) => ({
+      conversation_id: id,
+      namespace: meta.namespace || 'global',
+      ignored_at: meta.ignored_at || null,
+      title: resolveConversationTitle({ conversation_id: id, title: meta.title }, dbMetaMap, lsTitleMap)
+    }))
+    .sort((a, b) => Date.parse(b.ignored_at || 0) - Date.parse(a.ignored_at || 0));
 
   return {
     last_successful_run_at: state.last_successful_run_at || null,
     tracked_conversations: Object.keys(state.conversations || {}).length,
     queue_count: queueItems.length,
     queue_items: queueItems,
+    ignored_items: ignoredItems,
     lock: lockStatus,
     model: cfg.model,
     schedule: `${cfg.schedule_time} Asia/Shanghai`,
@@ -429,32 +483,6 @@ function getScopeDetail(scope) {
     rollouts,
     notes
   };
-}
-
-function triggerConsolidation() {
-  const lockStatus = getLockStatus();
-  if (lockStatus.active) {
-    return { started: false, reason: '已有整理任务正在运行中' };
-  }
-  const cfg = loadConfig();
-  writeJsonAtomic(LOCK_FILE, {
-    pid: process.pid,
-    reason: 'dashboard-manual-trigger',
-    started_at: new Date().toISOString()
-  });
-  const prompt = `${CONSOLIDATION_MARKER} Follow the codex-memory-pipeline skill at C:\\Users\\dzc\\.gemini\\config\\skills\\codex-memory-pipeline\\SKILL.md to run a manual memory consolidation now.`;
-  const child = spawn(
-    'agentapi',
-    ['new-conversation', `--model=${cfg.model}`, '--title=Memory Consolidation', '--', prompt],
-    {
-      detached: true,
-      stdio: 'ignore',
-      windowsHide: true,
-      shell: process.platform === 'win32'
-    }
-  );
-  child.unref();
-  return { started: true };
 }
 
 const APP_ONLY_META = { ui: { visibility: ['app'] } };
@@ -560,13 +588,6 @@ const TOOLS = [
     _meta: APP_ONLY_META
   },
   {
-    name: 'memory_trigger_consolidation',
-    title: 'Trigger Consolidation',
-    description: 'App-only: start an immediate background consolidation run.',
-    inputSchema: { type: 'object', properties: {} },
-    _meta: APP_ONLY_META
-  },
-  {
     name: 'memory_unlock',
     title: 'Release Consolidation Lock',
     description: 'App-only: remove consolidation.lock.',
@@ -587,8 +608,35 @@ const TOOLS = [
         global_ratio: { type: 'number' },
         auto_check_update: { type: 'boolean' },
         consolidation_toast: { type: 'boolean' },
-        language: { type: 'string' }
+        language: { type: 'string' },
+        ignored_scopes: { type: 'array', items: { type: 'string' } }
       }
+    },
+    _meta: APP_ONLY_META
+  },
+  {
+    name: 'memory_ignore_conversation',
+    title: 'Ignore Conversation',
+    description: 'App-only: mark a conversation as ignored so memory consolidation skips it.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        conversation_id: { type: 'string' },
+        title: { type: 'string' },
+        namespace: { type: 'string' }
+      },
+      required: ['conversation_id']
+    },
+    _meta: APP_ONLY_META
+  },
+  {
+    name: 'memory_unignore_conversation',
+    title: 'Unignore Conversation',
+    description: 'App-only: remove a conversation from the ignored list.',
+    inputSchema: {
+      type: 'object',
+      properties: { conversation_id: { type: 'string' } },
+      required: ['conversation_id']
     },
     _meta: APP_ONLY_META
   },
@@ -851,10 +899,6 @@ async function callTool(name, args = {}) {
       }
       return { content: [{ type: 'text', text: 'deleted' }], structuredContent: { ok: true, deleted_scope: scope } };
     }
-    case 'memory_trigger_consolidation': {
-      const res = triggerConsolidation();
-      return { content: [{ type: 'text', text: res.started ? 'started' : res.reason }], structuredContent: res };
-    }
     case 'memory_unlock': {
       if (fs.existsSync(LOCK_FILE)) fs.unlinkSync(LOCK_FILE);
       return { content: [{ type: 'text', text: 'unlocked' }], structuredContent: { ok: true } };
@@ -862,6 +906,39 @@ async function callTool(name, args = {}) {
     case 'memory_save_config': {
       const config = saveConfig(args);
       return { content: [{ type: 'text', text: 'saved' }], structuredContent: { ok: true, config } };
+    }
+    case 'memory_ignore_conversation': {
+      const id = String(args.conversation_id || '').trim();
+      if (!id) throw new Error('Invalid conversation_id');
+      const state = readJsonSafe(STATE_FILE, { last_successful_run_at: null, conversations: {}, ignored: {} });
+      if (!state.ignored || typeof state.ignored !== 'object') state.ignored = {};
+      state.ignored[id] = {
+        reason: 'user_ignored',
+        title: String(args.title || '').trim(),
+        namespace: String(args.namespace || 'global').trim() || 'global',
+        ignored_at: new Date().toISOString()
+      };
+      writeJsonAtomic(STATE_FILE, state);
+      const queue = readJsonSafe(QUEUE_FILE, null);
+      if (queue && queue.items && queue.items[id]) {
+        delete queue.items[id];
+        writeJsonAtomic(QUEUE_FILE, queue);
+      }
+      const sf = path.join(STAGING_DIR, `${id}.jsonl`);
+      if (fs.existsSync(sf)) {
+        try { fs.unlinkSync(sf); } catch {}
+      }
+      return { content: [{ type: 'text', text: 'ignored' }], structuredContent: { ok: true, conversation_id: id } };
+    }
+    case 'memory_unignore_conversation': {
+      const id = String(args.conversation_id || '').trim();
+      if (!id) throw new Error('Invalid conversation_id');
+      const state = readJsonSafe(STATE_FILE, { last_successful_run_at: null, conversations: {}, ignored: {} });
+      if (state.ignored && state.ignored[id]) {
+        delete state.ignored[id];
+        writeJsonAtomic(STATE_FILE, state);
+      }
+      return { content: [{ type: 'text', text: 'unignored' }], structuredContent: { ok: true, conversation_id: id } };
     }
     default:
       throw new Error(`Unknown tool: ${name}`);
