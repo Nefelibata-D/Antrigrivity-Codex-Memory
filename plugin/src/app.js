@@ -16,6 +16,8 @@ let heatmapYear = _nowInit.getFullYear();
 let heatmapQuarter = Math.floor(_nowInit.getMonth() / 3) + 1;
 let openDropdown = null; // 'scope' | 'model' | 'time' | null
 let cfgModelValue = 'gemini-4-hydrogen-medium';
+let cfgModelFamily = 'gemini-4-hydrogen';
+let cfgModelEffort = 'medium';
 let cfgTimeValue = '23:30';
 let currentLang = 'zh';
 let overview = null;
@@ -75,9 +77,9 @@ const I18N = {
     set_sm_title: '启用 Supermemory 云端双写',
     set_sched_card: '自动整理策略',
     set_time_title: '每日自动整理时间',
-    set_time_desc: '漏跑时会在下次会话开场自动补触发 (Asia/Shanghai)',
-    set_model_title: '整理模型',
-    set_model_desc: '用于后台提炼 Rollout 与合并热记忆摘要',
+    set_time_desc: '漏跑时会在下次会话开场自动补触发（本地时区）',
+    set_model_title: '整理模型与推理程度',
+    set_model_desc: '分别选择后台提炼 Rollout 与合并热记忆所用的模型与推理深度',
     set_cap_card: '热记忆容量与比例',
     set_bytes_title: '开场拼装总上限 (Bytes)',
     set_bytes_desc: 'SessionStart 注入时的 UTF-8 字节预算上限 (3,000 - 32,000)',
@@ -146,9 +148,9 @@ const I18N = {
     set_sm_title: 'Enable Supermemory Cloud Sync',
     set_sched_card: 'Consolidation Schedule',
     set_time_title: 'Daily Consolidation Time',
-    set_time_desc: 'Auto-catches up on next SessionStart if missed (Asia/Shanghai)',
-    set_model_title: 'Consolidation Model',
-    set_model_desc: 'Model used for extracting rollouts and merging summaries',
+    set_time_desc: 'Auto-catches up on next SessionStart if missed (local timezone)',
+    set_model_title: 'Model & Reasoning Effort',
+    set_model_desc: 'Choose the model and thinking effort used for background consolidation',
     set_cap_card: 'Hot Memory Budget & Ratio',
     set_bytes_title: 'SessionStart Injection Cap (Bytes)',
     set_bytes_desc: 'UTF-8 byte budget for SessionStart injection (3,000 - 32,000)',
@@ -197,10 +199,16 @@ function applyI18n() {
     if (tabMap[btn.dataset.view]) btn.textContent = t(tabMap[btn.dataset.view]);
   }
   if ($('btnUnlock')) $('btnUnlock').textContent = t('btn_unlock');
-  setBtnTextKeepSvg($('btnRefresh'), t('btn_refresh'));
-  setBtnTextKeepSvg($('btnHotReload'), t('btn_hot_reload'));
+  if ($('btnRefresh')) {
+    $('btnRefresh').title = t('btn_refresh');
+    $('btnRefresh').setAttribute('aria-label', t('btn_refresh'));
+  }
+  if ($('btnHotReload')) {
+    $('btnHotReload').title = t('btn_hot_reload');
+    $('btnHotReload').setAttribute('aria-label', t('btn_hot_reload'));
+  }
 
-  const mLabels = document.querySelectorAll('#view-overview .metric-lbl span');
+  const mLabels = document.querySelectorAll('#view-overview .metric-lbl > span:first-child');
   if (mLabels[0]) mLabels[0].textContent = t('m_tracked');
   if (mLabels[1]) mLabels[1].textContent = t('m_bytes');
   if (mLabels[2]) mLabels[2].textContent = t('m_queue');
@@ -311,12 +319,87 @@ async function runAutoCheckUpdate(forceOpenModal = false) {
   }
 }
 
-const MODEL_OPTIONS = [
-  ['gemini-4-hydrogen-medium', 'Gemini 4 Hydrogen (Medium)'],
-  ['gemini-4-neon-low', 'Gemini 4 Neon (Low)'],
-  ['gemini-4-neon-medium', 'Gemini 4 Neon (Medium)'],
-  ['gemini-4-neon-high', 'Gemini 4 Neon (High)'],
+const MODEL_FAMILIES = [
+  {
+    id: 'gemini-4-carbon',
+    label: 'Gemini Carbon',
+    efforts: [
+      ['low', 'Low'],
+      ['medium', 'Medium'],
+      ['high', 'High'],
+    ],
+    defaultEffort: 'medium',
+  },
+  {
+    id: 'gemini-4-neon',
+    label: 'Gemini Neon',
+    efforts: [
+      ['low', 'Low'],
+      ['medium', 'Medium'],
+      ['high', 'High'],
+      ['xhigh', 'Extra High'],
+    ],
+    defaultEffort: 'medium',
+  },
+  {
+    id: 'gemini-helium',
+    label: 'Gemini Helium',
+    efforts: [
+      ['low', 'Low'],
+      ['medium', 'Medium'],
+      ['high', 'High'],
+      ['xhigh', 'Extra High'],
+    ],
+    defaultEffort: 'medium',
+  },
+  {
+    id: 'gemini-4-hydrogen',
+    label: 'Gemini Hydrogen',
+    efforts: [
+      ['low', 'Low'],
+      ['medium', 'Medium'],
+      ['high', 'High'],
+      ['xhigh', 'Extra High'],
+    ],
+    defaultEffort: 'medium',
+  },
 ];
+
+function getModelFamily(id) {
+  return MODEL_FAMILIES.find((m) => m.id === id) || MODEL_FAMILIES[3];
+}
+
+function parseModelId(raw) {
+  const s = String(raw || '').trim().toLowerCase().replace(/^gemini-4-helium/, 'gemini-helium');
+  for (const fam of MODEL_FAMILIES) {
+    if (s === fam.id) return { family: fam.id, effort: fam.defaultEffort };
+    if (s.startsWith(`${fam.id}-`)) {
+      const eff = s.slice(fam.id.length + 1);
+      const valid = fam.efforts.some(([e]) => e === eff);
+      return { family: fam.id, effort: valid ? eff : fam.defaultEffort };
+    }
+  }
+  return { family: 'gemini-4-hydrogen', effort: 'medium' };
+}
+
+function composeModelId(familyId, effortId) {
+  const fam = getModelFamily(familyId);
+  const eff = fam.efforts.some(([e]) => e === effortId) ? effortId : fam.defaultEffort;
+  return `${fam.id}-${eff}`;
+}
+
+function formatModelLabel(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  const { family, effort } = parseModelId(s);
+  const fam = getModelFamily(family);
+  const matchedEff = fam.efforts.find(([e]) => e === effort);
+  const norm = s.toLowerCase().replace(/^gemini-4-helium/, 'gemini-helium');
+  if (norm === fam.id || norm.startsWith(`${fam.id}-`)) {
+    return `${fam.label} (${matchedEff ? matchedEff[1] : effort})`;
+  }
+  return s;
+}
 
 const $ = (id) => document.getElementById(id);
 
@@ -426,11 +509,12 @@ function closeAllDropdowns() {
   for (const [popId, btnId] of [
     ['scopePopover', 'scopeTrigger'],
     ['modelPopover', 'modelTrigger'],
+    ['effortPopover', 'effortTrigger'],
     ['timePopover', 'timeTrigger'],
   ]) {
     const pop = $(popId);
     const btn = $(btnId);
-    if (pop) pop.hidden = true;
+    if (pop) pop.classList.remove('open');
     if (btn) btn.setAttribute('aria-expanded', 'false');
   }
 }
@@ -440,8 +524,8 @@ function toggleDropdown(key, popId, btnId) {
   closeAllDropdowns();
   if (willOpen) {
     openDropdown = key;
-    $(popId).hidden = false;
-    $(btnId).setAttribute('aria-expanded', 'true');
+    $(popId)?.classList.add('open');
+    $(btnId)?.setAttribute('aria-expanded', 'true');
   }
 }
 
@@ -568,11 +652,44 @@ function renderModelDropdown() {
   const label = $('modelTriggerLabel');
   const pop = $('modelPopover');
   if (!label || !pop) return;
-  const matched = MODEL_OPTIONS.find(([val]) => val === cfgModelValue);
-  label.textContent = matched ? matched[1] : cfgModelValue;
+  const fam = getModelFamily(cfgModelFamily);
+  label.textContent = fam.label;
   pop.innerHTML = '';
-  for (const [val, name] of MODEL_OPTIONS) {
-    const active = val === cfgModelValue;
+  for (const m of MODEL_FAMILIES) {
+    const active = m.id === cfgModelFamily;
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.className = 'dd-option';
+    item.setAttribute('role', 'option');
+    item.setAttribute('aria-selected', active ? 'true' : 'false');
+    item.innerHTML = `
+      <span>${escapeHtml(m.label)}</span>
+      ${active ? '<svg class="dd-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12"/></svg>' : ''}
+    `;
+    item.onclick = () => {
+      cfgModelFamily = m.id;
+      if (!m.efforts.some(([e]) => e === cfgModelEffort)) {
+        cfgModelEffort = cfgModelEffort === 'xhigh' && m.efforts.some(([e]) => e === 'high') ? 'high' : m.defaultEffort;
+      }
+      cfgModelValue = composeModelId(cfgModelFamily, cfgModelEffort);
+      renderModelDropdown();
+      renderEffortDropdown();
+      closeAllDropdowns();
+    };
+    pop.appendChild(item);
+  }
+}
+
+function renderEffortDropdown() {
+  const label = $('effortTriggerLabel');
+  const pop = $('effortPopover');
+  if (!label || !pop) return;
+  const fam = getModelFamily(cfgModelFamily);
+  const matched = fam.efforts.find(([e]) => e === cfgModelEffort) || fam.efforts[0];
+  label.textContent = matched ? matched[1] : cfgModelEffort;
+  pop.innerHTML = '';
+  for (const [val, name] of fam.efforts) {
+    const active = val === cfgModelEffort;
     const item = document.createElement('button');
     item.type = 'button';
     item.className = 'dd-option';
@@ -583,8 +700,9 @@ function renderModelDropdown() {
       ${active ? '<svg class="dd-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12"/></svg>' : ''}
     `;
     item.onclick = () => {
-      cfgModelValue = val;
-      renderModelDropdown();
+      cfgModelEffort = val;
+      cfgModelValue = composeModelId(cfgModelFamily, cfgModelEffort);
+      renderEffortDropdown();
       closeAllDropdowns();
     };
     pop.appendChild(item);
@@ -657,8 +775,12 @@ function renderSettings(data) {
   applyI18n();
   cfgTimeValue = cfg.schedule_time || '23:30';
   cfgModelValue = cfg.model || 'gemini-4-hydrogen-medium';
+  const parsedModel = parseModelId(cfgModelValue);
+  cfgModelFamily = parsedModel.family;
+  cfgModelEffort = parsedModel.effort;
   renderTimeDropdown();
   renderModelDropdown();
+  renderEffortDropdown();
   $('cfgMaxBytes').value = String(cfg.max_inject_bytes || 8900);
   $('cfgGlobalRatio').value = String(cfg.global_ratio || 33);
   updateRatioPreview();
@@ -876,7 +998,7 @@ function renderOverview(data) {
   renderSpark($('sparkBytes'), trend, 'bytes', (v) => fmtBytes(v));
   renderUptimeStrip($('sparkQueue'), trend);
 
-  $('modelPill').textContent = data.model === 'gemini-4-hydrogen-medium' ? 'Gemini 4 Hydrogen (Medium)' : (data.model || '');
+  $('modelPill').textContent = formatModelLabel(data.model || 'gemini-4-hydrogen-medium');
 
   const busy = Boolean(data.lock?.active);
   $('statusPill').dataset.tone = busy ? 'busy' : 'ok';
@@ -1220,6 +1342,11 @@ function bindEvents() {
     toggleDropdown('model', 'modelPopover', 'modelTrigger');
   };
 
+  $('effortTrigger').onclick = (e) => {
+    e.stopPropagation();
+    toggleDropdown('effort', 'effortPopover', 'effortTrigger');
+  };
+
   $('timeTrigger').onclick = (e) => {
     e.stopPropagation();
     toggleDropdown('time', 'timePopover', 'timeTrigger');
@@ -1227,7 +1354,7 @@ function bindEvents() {
 
   document.addEventListener('click', (e) => {
     if (!openDropdown) return;
-    const wraps = ['scopeSelectWrap', 'modelSelectWrap', 'timeSelectWrap'];
+    const wraps = ['scopeSelectWrap', 'modelSelectWrap', 'effortSelectWrap', 'timeSelectWrap'];
     if (!wraps.some((id) => $(id)?.contains(e.target))) {
       closeAllDropdowns();
     }

@@ -1,21 +1,34 @@
 #!/usr/bin/env node
 /**
- * Sync Antigrivity Memory workspace sources to ~/.gemini\config\
+ * Sync Antigrivity Memory workspace sources to ~/.gemini/config/
  * and rebuild the memory-dashboard MCP App HTML bundle.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const GEMINI_CFG = path.join(os.homedir(), '.gemini', 'config');
 const PLUGIN_DST = path.join(GEMINI_CFG, 'plugins', 'memory-dashboard');
+const SCRIPT_DST = path.join(GEMINI_CFG, 'scripts', 'memory-engine.mjs');
+const MEMORIES_DIR = path.join(GEMINI_CFG, 'memories');
 
-function copyFile(src, dst) {
+function formatCmdPath(p) {
+  return /\s/.test(p) ? `"${p}"` : p;
+}
+
+function copyFile(src, dst, rel) {
   fs.mkdirSync(path.dirname(dst), { recursive: true });
-  fs.copyFileSync(src, dst);
+  if (rel === 'skills/codex-memory-pipeline/SKILL.md') {
+    const rendered = fs.readFileSync(src, 'utf8')
+      .replaceAll('{{SCRIPT_CMD_PATH}}', formatCmdPath(SCRIPT_DST))
+      .replaceAll('{{MEMORIES_DIR}}', MEMORIES_DIR);
+    fs.writeFileSync(dst, rendered, 'utf8');
+  } else {
+    fs.copyFileSync(src, dst);
+  }
   console.log(`Synced: ${path.relative(__dirname, src)} -> ${dst}`);
 }
 
@@ -33,9 +46,9 @@ const files = [
 
 for (const [rel, dst] of files) {
   const src = path.join(__dirname, rel);
-  if (fs.existsSync(src)) copyFile(src, dst);
+  if (fs.existsSync(src)) copyFile(src, dst, rel);
 }
 
 console.log('\nBuilding memory-dashboard bundle...');
-execSync('node build.mjs', { cwd: PLUGIN_DST, stdio: 'inherit' });
+execFileSync(process.execPath, ['build.mjs'], { cwd: PLUGIN_DST, stdio: 'inherit' });
 console.log('Done! Click "热重载" in the Memory panel to load the updated UI.');

@@ -1,7 +1,7 @@
 # Global Hybrid Memory Policy (Codex v2 + Supermemory)
 
 You operate with a two-layer memory system:
-1. **Local Hot Memory (`SessionStart` injected `MEMORY_SUMMARY` + `rollout_summaries/`)**: automatically injected at session start from `~/.gemini\config\memories\global\memory_summary.md` and `projects\<repo-lowercase>\memory_summary.md`.
+1. **Local Hot Memory (`SessionStart` injected `MEMORY_SUMMARY` + `rollout_summaries/`)**: automatically injected at session start from `~/.gemini/config/memories/global/memory_summary.md` and `~/.gemini/config/memories/projects/<repo-lowercase>/memory_summary.md`.
 2. **Cloud Long-Tail Memory (`supermemory` MCP)**: stores distilled durable facts across sessions and projects for semantic search and profile synthesis.
 
 ## 1. Reading & Applying Memory (Read Path)
@@ -16,7 +16,7 @@ You operate with a two-layer memory system:
 - **Background pipeline handles routine extraction**: `Stop` hooks and the nightly/catch-up `codex-memory-pipeline` automatically distill conversation transcripts into `rollout_summaries/`, `memory_summary.md`, and `supermemory`. You do **not** need to log routine chatter during a turn.
 - **Immediate write on explicit or high-signal events**:
   - When the user explicitly asks to **remember, forget, or correct** something, immediately:
-    1. Append a short timestamped Markdown note under `~/.gemini\config\memories\projects\<repo-lowercase>\ad_hoc_notes\` (or `global\ad_hoc_notes\` for global preferences). Do **not** edit generated `memory_summary.md` directly—Phase 2 consolidation applies these notes.
+    1. Append a short timestamped Markdown note under `~/.gemini/config/memories/projects/<repo-lowercase>/ad_hoc_notes/` (or `~/.gemini/config/memories/global/ad_hoc_notes/` for global preferences). Do **not** edit generated `memory_summary.md` directly—Phase 2 consolidation applies these notes.
     2. Sync the change to `supermemory` via `add_memory` (or `search_memory` + `forget_memory` + `add_memory` when superseding/forgetting).
   - Before finishing a turn where a clear durable preference, architecture decision, or non-obvious root cause was confirmed, you may also silently save a concise factual statement via `supermemory.add_memory`.
 

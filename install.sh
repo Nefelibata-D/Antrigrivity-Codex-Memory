@@ -16,7 +16,7 @@ TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
 echo "[antigrivity-memory] Fetching latest release from GitHub..."
-TAR_URL="$(curl -fsSL -H "User-Agent: antigrivity-memory-installer" "https://api.github.com/repos/$REPO/releases/latest" | node -e "const d = JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(d.tarball_url || '');")"
+TAR_URL="$(curl -fsSL -H "User-Agent: antigrivity-memory-installer" "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null | node -e "try{const d=JSON.parse(require('fs').readFileSync(0,'utf8'));console.log(d.tarball_url||'');}catch{}" || true)"
 
 if [[ -z "$TAR_URL" ]]; then
   TAR_URL="https://api.github.com/repos/$REPO/tarball/main"

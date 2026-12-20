@@ -32,6 +32,7 @@ const BRAIN_DIR = path.join(HOME, '.gemini', 'antigravity', 'brain');
 const SUMMARIES_DB = path.join(HOME, '.gemini', 'antigravity', 'conversation_summaries.db');
 const MCP_CONFIG_FILE = path.join(CONFIG_DIR, 'mcp_config.json');
 const MCP_SCHEMAS_DIR = path.join(HOME, '.gemini', 'antigravity', 'mcp', 'supermemory');
+const SIDECAR_FILE = path.join(CONFIG_DIR, 'sidecars', 'nightly-memory-consolidation', 'sidecar.json');
 
 const CONSOLIDATION_MARKER = '[CODEX-MEMORY-CONSOLIDATION]';
 const DEFAULT_CONFIG = {
@@ -96,6 +97,24 @@ function saveConfig(patch = {}) {
     ignored_scopes: nextIgnoredScopes
   };
   writeJsonAtomic(CONFIG_FILE, next);
+  try {
+    if (fs.existsSync(SIDECAR_FILE)) {
+      const sc = readJsonSafe(SIDECAR_FILE, null);
+      if (sc && Array.isArray(sc.args)) {
+        const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Shanghai';
+        const [hh, mm] = next.schedule_time.split(':');
+        if (sc.args.length > 0 && typeof sc.args[0] === 'string' && sc.args[0].includes('CRON_TZ=')) {
+          sc.args[0] = `CRON_TZ=${tz} ${Number(mm)} ${Number(hh)} * * *`;
+        }
+        const mIdx = sc.args.findIndex((a) => typeof a === 'string' && a.startsWith('--model='));
+        if (mIdx !== -1) sc.args[mIdx] = `--model=${next.model}`;
+        sc.description = `Every night at ${next.schedule_time} (${tz}), runs the offline memory consolidation pipeline.`;
+        writeJsonAtomic(SIDECAR_FILE, sc);
+      }
+    }
+  } catch {
+    // ignore sidecar sync errors
+  }
   return loadConfig();
 }
 
@@ -147,9 +166,19 @@ function readTextSafe(filePath) {
 
 function writeJsonAtomic(filePath, data) {
   ensureDir(path.dirname(filePath));
+  const json = JSON.stringify(data, null, 2);
   const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8');
-  fs.renameSync(tmp, filePath);
+  try {
+    fs.writeFileSync(tmp, json, 'utf8');
+    fs.renameSync(tmp, filePath);
+  } catch {
+    try {
+      if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
+    } catch {
+      // ignore cleanup error
+    }
+    fs.writeFileSync(filePath, json, 'utf8');
+  }
 }
 
 function isSafeSegment(name) {
@@ -435,7 +464,7 @@ async function getOverview() {
     ignored_items: ignoredItems,
     lock: lockStatus,
     model: cfg.model,
-    schedule: `${cfg.schedule_time} Asia/Shanghai`,
+    schedule: `${cfg.schedule_time} ${Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Shanghai'}`,
     config: cfg,
     supermemory_mcp: detectSupermemoryMcp(),
     scopes,

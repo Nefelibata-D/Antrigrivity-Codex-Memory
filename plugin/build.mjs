@@ -75,45 +75,77 @@ const html = `<!doctype html>
     .page {
       height: 100vh;
       overflow: hidden;
-      padding: 14px 24px 16px;
+      padding: 20px 28px 20px;
       display: flex;
       flex-direction: column;
     }
 
     .shell {
       width: 100%;
-      max-width: 820px;
+      max-width: 924px;
       margin: 0 auto;
       height: 100%;
       min-height: 0;
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 14px;
     }
 
-    /* Header */
+    /* Header (Powertools style) */
     .header {
       flex: none;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 14px;
+      gap: 16px;
       flex-wrap: wrap;
+    }
+
+    .subbar {
+      flex: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      min-height: 34px;
+    }
+
+    .subbar-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      min-width: 0;
     }
 
     .header-left {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 11px;
       min-width: 0;
     }
+
+    .brand-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: color-mix(in srgb, var(--chart-1) 14%, transparent);
+      border: 1px solid color-mix(in srgb, var(--chart-1) 24%, transparent);
+      color: var(--chart-1);
+      flex: none;
+    }
+    .brand-icon svg { width: 17px; height: 17px; }
 
     .header h1 {
       margin: 0;
       font-size: 20px;
-      font-weight: 600;
-      letter-spacing: -0.02em;
-      line-height: 1.25;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      line-height: 1.2;
     }
 
     .pill {
@@ -171,25 +203,31 @@ const html = `<!doctype html>
       flex-wrap: wrap;
     }
 
-    /* Segmented Tabs */
+    /* Capsule Segmented Tabs (Powertools style) */
     .tabs {
       display: inline-flex;
       align-items: center;
-      height: 32px;
+      height: 34px;
       border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 2px;
+      border-radius: 9999px;
+      padding: 3px;
       gap: 2px;
-      background: color-mix(in srgb, var(--subtle) 55%, transparent);
+      background: color-mix(in srgb, var(--subtle) 55%, var(--card));
       user-select: none;
       max-width: 100%;
     }
 
+    .tabs.nav-tabs {
+      height: 38px;
+      padding: 3px 4px;
+      background: var(--card);
+    }
+
     .tab {
       height: 100%;
-      padding: 0 11px;
+      padding: 0 13px;
       border: 0;
-      border-radius: 6px;
+      border-radius: 9999px;
       background: transparent;
       color: var(--fg-muted);
       font: inherit;
@@ -197,14 +235,19 @@ const html = `<!doctype html>
       font-weight: 500;
       cursor: pointer;
       white-space: nowrap;
-      transition: background 120ms ease, color 120ms ease;
+      transition: background 140ms ease, color 140ms ease;
+    }
+
+    .tabs.nav-tabs .tab {
+      padding: 0 15px;
+      font-size: 13px;
     }
 
     .tab:hover { color: var(--fg); }
     .tab[aria-selected="true"] {
-      background: var(--card);
+      background: color-mix(in srgb, var(--fg) 11%, var(--card));
       color: var(--fg);
-      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
     }
 
     /* Powertools-style custom dropdown */
@@ -214,12 +257,12 @@ const html = `<!doctype html>
       align-items: center;
     }
     .dd-trigger {
-      height: 32px;
+      height: 34px;
       border: 1px solid var(--border);
       border-radius: 9999px;
-      background: color-mix(in srgb, var(--subtle) 75%, var(--card));
+      background: var(--card);
       color: var(--fg);
-      padding: 0 12px;
+      padding: 0 14px;
       display: inline-flex;
       align-items: center;
       justify-content: space-between;
@@ -228,13 +271,14 @@ const html = `<!doctype html>
       font-size: 12.5px;
       font-weight: 500;
       cursor: pointer;
-      min-width: 124px;
+      min-width: 128px;
       outline: none;
       transition: background 120ms ease, border-color 120ms ease;
     }
     .dd-trigger:hover { background: var(--subtle); }
     .dd-trigger:focus-visible { border-color: var(--accent); }
-    .dd-trigger svg { width: 14px; height: 14px; color: var(--fg-muted); flex: none; }
+    .dd-trigger svg { width: 14px; height: 14px; color: var(--fg-muted); flex: none; transition: transform 160ms ease; }
+    .dd-trigger[aria-expanded="true"] > svg:last-child { transform: rotate(180deg); }
     .dd-popover {
       position: absolute;
       top: calc(100% + 6px);
@@ -242,15 +286,27 @@ const html = `<!doctype html>
       min-width: 176px;
       max-height: 260px;
       overflow-y: auto;
-      padding: 4px;
-      border-radius: 10px;
+      padding: 6px;
+      border-radius: 14px;
       border: 1px solid var(--border);
       background: var(--card);
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.46);
       z-index: 40;
       display: flex;
       flex-direction: column;
       gap: 2px;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transform: translateY(-6px) scale(0.98);
+      transform-origin: top right;
+      transition: opacity 150ms cubic-bezier(0.2, 0.8, 0.2, 1), transform 150ms cubic-bezier(0.2, 0.8, 0.2, 1), visibility 150ms ease;
+    }
+    .dd-popover.open {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transform: translateY(0) scale(1);
     }
     .dd-option {
       display: flex;
@@ -258,9 +314,9 @@ const html = `<!doctype html>
       justify-content: space-between;
       gap: 10px;
       width: 100%;
-      padding: 7px 10px;
+      padding: 8px 11px;
       border: 0;
-      border-radius: 7px;
+      border-radius: 9px;
       background: transparent;
       color: var(--fg);
       font: inherit;
@@ -328,9 +384,9 @@ const html = `<!doctype html>
       align-items: center;
       justify-content: center;
       gap: 6px;
-      height: 32px;
-      padding: 0 12px;
-      border-radius: 8px;
+      height: 34px;
+      padding: 0 14px;
+      border-radius: 9999px;
       border: 1px solid var(--border);
       background: var(--card);
       color: var(--fg);
@@ -341,6 +397,15 @@ const html = `<!doctype html>
       white-space: nowrap;
       transition: background 120ms ease, border-color 120ms ease, opacity 120ms ease;
     }
+
+    .btn.icon-btn {
+      width: 36px;
+      height: 36px;
+      padding: 0;
+      border-radius: 50%;
+      color: var(--fg-muted);
+    }
+    .btn.icon-btn:hover:not(:disabled) { color: var(--fg); }
 
     .btn:hover:not(:disabled) { background: var(--subtle); }
     .btn:disabled { opacity: 0.45; cursor: default; }
@@ -376,9 +441,9 @@ const html = `<!doctype html>
       overflow-y: auto;
       display: flex;
       flex-direction: column;
-      gap: 14px;
+      gap: 18px;
       padding-right: 10px;
-      padding-bottom: 12px;
+      padding-bottom: 16px;
     }
     .view-scroll > * {
       flex-shrink: 0;
@@ -394,11 +459,11 @@ const html = `<!doctype html>
     /* Cards */
     .card {
       border: 1px solid var(--border);
-      border-radius: 12px;
+      border-radius: 16px;
       background: var(--card);
       overflow: hidden;
       min-width: 0;
-      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.16);
     }
 
     .card-head {
@@ -406,21 +471,21 @@ const html = `<!doctype html>
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      padding: 12px 16px;
+      gap: 14px;
+      padding: 16px 22px;
       border-bottom: 1px solid var(--border-soft);
       flex-wrap: wrap;
     }
 
     .card-head h2 {
       margin: 0;
-      font-size: 13.5px;
+      font-size: 14.5px;
       font-weight: 600;
-      letter-spacing: -0.01em;
+      letter-spacing: -0.015em;
     }
 
     .card-body {
-      padding: 16px;
+      padding: 18px 22px;
       display: flex;
       flex-direction: column;
       gap: 14px;
@@ -436,46 +501,58 @@ const html = `<!doctype html>
     .metrics {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 14px;
+      gap: 16px;
       flex: none;
     }
 
     .metric-card {
       border: 1px solid var(--border);
-      border-radius: 12px;
+      border-radius: 16px;
       background: var(--card);
-      padding: 15px 16px 12px;
+      padding: 20px 22px 16px;
       display: flex;
       flex-direction: column;
-      gap: 6px;
-      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+      gap: 8px;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.16);
     }
 
     .metric-lbl {
-      font-size: 12px;
+      font-size: 12.5px;
+      font-weight: 500;
       color: var(--fg-muted);
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
+      gap: 10px;
     }
-    .metric-lbl svg { width: 15px; height: 15px; color: var(--fg-muted); opacity: 0.78; }
+    .metric-icon {
+      width: 32px;
+      height: 32px;
+      border-radius: 9px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: color-mix(in srgb, var(--chart-1) 13%, transparent);
+      color: var(--chart-1);
+      flex: none;
+    }
+    .metric-icon svg { width: 16px; height: 16px; }
 
     .metric-val {
-      font-size: 26px;
-      line-height: 1.2;
-      font-weight: 600;
+      font-size: 30px;
+      line-height: 1.15;
+      font-weight: 700;
       font-variant-numeric: tabular-nums;
-      letter-spacing: -0.02em;
+      letter-spacing: -0.03em;
     }
 
     .kpi-sub {
-      font-size: 12px;
+      font-size: 12.5px;
       color: var(--fg-muted);
       display: flex;
       align-items: center;
       flex-wrap: wrap;
-      gap: 4px;
+      gap: 5px;
       font-variant-numeric: tabular-nums;
     }
     .kpi-dot {
@@ -486,10 +563,10 @@ const html = `<!doctype html>
       margin-right: 2px;
     }
 
-    .spark-host { margin-top: 6px; }
+    .spark-host { margin-top: 10px; }
     .pt-spark {
       width: 100%;
-      height: 32px;
+      height: 36px;
       display: block;
       color: var(--chart-1);
       cursor: crosshair;
@@ -583,44 +660,45 @@ const html = `<!doctype html>
       display: inline-flex;
       align-items: center;
       gap: 2px;
-      padding: 2px;
-      border-radius: 8px;
+      height: 34px;
+      padding: 3px 5px;
+      border-radius: 9999px;
       border: 1px solid var(--border);
-      background: var(--subtle);
+      background: color-mix(in srgb, var(--subtle) 55%, var(--card));
     }
     .heat-nav-btn {
-      width: 22px;
-      height: 22px;
+      width: 26px;
+      height: 26px;
       border: none;
-      border-radius: 6px;
+      border-radius: 50%;
       background: transparent;
       color: var(--fg-muted);
       cursor: pointer;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      font-size: 14px;
+      font-size: 15px;
       line-height: 1;
     }
     .heat-nav-btn:hover:not(:disabled) { background: var(--card); color: var(--fg); }
     .heat-nav-btn:disabled { opacity: 0.35; cursor: not-allowed; }
     .heat-q-label {
-      padding: 0 6px;
-      font-size: 11.5px;
+      padding: 0 8px;
+      font-size: 12px;
       font-weight: 600;
       font-variant-numeric: tabular-nums;
       color: var(--fg);
-      min-width: 58px;
+      min-width: 62px;
       text-align: center;
     }
     .pt-heat {
-      padding: 14px 16px 16px;
+      padding: 18px 22px 20px;
       display: block;
     }
     .q-months {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 20px;
+      gap: 24px;
     }
     .q-month {
       display: flex;
@@ -747,15 +825,15 @@ const html = `<!doctype html>
       font-variant-numeric: tabular-nums;
     }
     th {
-      font-size: 11.5px;
+      font-size: 12px;
       font-weight: 500;
       color: var(--fg-muted);
-      padding: 9px 16px;
+      padding: 11px 22px;
       border-bottom: 1px solid var(--border-soft);
       white-space: nowrap;
     }
     td {
-      padding: 10px 16px;
+      padding: 13px 22px;
       border-bottom: 1px solid var(--border-soft);
       vertical-align: middle;
     }
@@ -1033,15 +1111,15 @@ const html = `<!doctype html>
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 16px;
-      padding: 12px 16px;
+      gap: 18px;
+      padding: 16px 22px;
       border-bottom: 1px solid var(--border-soft);
       flex-wrap: wrap;
     }
     .setting-row:last-child { border-bottom: 0; }
-    .setting-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-    .setting-title { font-size: 13px; font-weight: 500; color: var(--fg); }
-    .setting-desc { font-size: 11.5px; color: var(--fg-muted); }
+    .setting-meta { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+    .setting-title { font-size: 13.5px; font-weight: 500; color: var(--fg); }
+    .setting-desc { font-size: 12px; color: var(--fg-muted); }
     .setting-ctrl { display: inline-flex; align-items: center; gap: 10px; }
     .cfg-input {
       height: 32px;
@@ -1413,41 +1491,46 @@ const html = `<!doctype html>
     <div class="shell">
       <header class="header">
         <div class="header-left">
+          <span class="brand-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+          </span>
           <h1>Memory</h1>
-          <span class="pill" id="statusPill" data-tone="ok"><span class="dot"></span><span id="statusText">空闲</span></span>
-          <span class="pill" id="modelPill" data-tone="info">Gemini 4 Hydrogen Medium</span>
         </div>
         <div class="toolbar">
-          <button class="btn" id="btnUnlock" hidden>释放锁</button>
-          <button class="btn" id="btnRefresh" title="刷新数据">
+          <div class="tabs nav-tabs" role="tablist" id="mainTabs">
+            <button class="tab" role="tab" data-view="overview" aria-selected="true">概览</button>
+            <button class="tab" role="tab" data-view="queue" aria-selected="false"><span data-i18n="tab_queue">待整理</span><span class="tab-badge" id="queueTabBadge" hidden>0</span></button>
+            <button class="tab" role="tab" data-view="summary" aria-selected="false">热记忆</button>
+            <button class="tab" role="tab" data-view="rollouts" aria-selected="false">历史记录</button>
+            <button class="tab" role="tab" data-view="notes" aria-selected="false">快捷便签</button>
+            <button class="tab" role="tab" data-view="settings" aria-selected="false">设置</button>
+          </div>
+          <button class="btn icon-btn" id="btnRefresh" title="刷新数据" aria-label="刷新数据">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
-            刷新
           </button>
-          <button class="btn" id="btnHotReload" title="从磁盘热重载最新构建的界面">
+          <button class="btn icon-btn" id="btnHotReload" title="热重载最新界面" aria-label="热重载最新界面">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
-            热重载
           </button>
         </div>
       </header>
 
-      <div class="header">
-        <div class="tabs" role="tablist" id="mainTabs">
-          <button class="tab" role="tab" data-view="overview" aria-selected="true">概览</button>
-          <button class="tab" role="tab" data-view="queue" aria-selected="false"><span data-i18n="tab_queue">待整理</span><span class="tab-badge" id="queueTabBadge" hidden>0</span></button>
-          <button class="tab" role="tab" data-view="summary" aria-selected="false">热记忆</button>
-          <button class="tab" role="tab" data-view="rollouts" aria-selected="false">历史记录</button>
-          <button class="tab" role="tab" data-view="notes" aria-selected="false">快捷便签</button>
-          <button class="tab" role="tab" data-view="settings" aria-selected="false">设置</button>
+      <div class="subbar">
+        <div class="subbar-left">
+          <div class="dd-wrap" id="scopeSelectWrap" hidden>
+            <button type="button" class="dd-trigger" id="scopeTrigger" aria-haspopup="listbox" aria-expanded="false">
+              <span class="dd-opt-left">
+                <span class="dd-dot" id="scopeTriggerDot" data-tone="blue"></span>
+                <span id="scopeTriggerLabel">cashbook</span>
+              </span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+            <div class="dd-popover" id="scopePopover" role="listbox" style="left:0;right:auto;transform-origin:top left"></div>
+          </div>
+          <span class="pill" id="statusPill" data-tone="ok"><span class="dot"></span><span id="statusText">空闲</span></span>
+          <span class="pill" id="modelPill" data-tone="info">Gemini Hydrogen (Medium)</span>
         </div>
-        <div class="dd-wrap" id="scopeSelectWrap" hidden>
-          <button type="button" class="dd-trigger" id="scopeTrigger" aria-haspopup="listbox" aria-expanded="false">
-            <span class="dd-opt-left">
-              <span class="dd-dot" id="scopeTriggerDot" data-tone="blue"></span>
-              <span id="scopeTriggerLabel">cashbook</span>
-            </span>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
-          </button>
-          <div class="dd-popover" id="scopePopover" role="listbox" hidden></div>
+        <div class="toolbar">
+          <button class="btn" id="btnUnlock" hidden>释放锁</button>
         </div>
       </div>
 
@@ -1457,7 +1540,7 @@ const html = `<!doctype html>
           <div class="metric-card">
             <div class="metric-lbl">
               <span>已纳管会话</span>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+              <div class="metric-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></div>
             </div>
             <div class="metric-val" id="mTracked">0</div>
             <div class="kpi-sub" id="mTrackedSub">0 Rollouts</div>
@@ -1466,7 +1549,7 @@ const html = `<!doctype html>
           <div class="metric-card">
             <div class="metric-lbl">
               <span>热记忆总量</span>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+              <div class="metric-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg></div>
             </div>
             <div class="metric-val" id="mTotalBytes">0 B</div>
             <div class="kpi-sub" id="mTotalBytesSub">占用 0%</div>
@@ -1475,7 +1558,7 @@ const html = `<!doctype html>
           <div class="metric-card">
             <div class="metric-lbl">
               <span>待整理队列</span>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+              <div class="metric-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></div>
             </div>
             <div class="metric-val" id="mQueue">0</div>
             <div class="kpi-sub" id="mQueueSub">尚未运行</div>
@@ -1641,7 +1724,7 @@ const html = `<!doctype html>
           <div class="setting-row">
             <div class="setting-meta">
               <span class="setting-title">每日自动整理时间</span>
-              <span class="setting-desc">漏跑时会在下次会话开场自动补触发 (Asia/Shanghai)</span>
+              <span class="setting-desc">漏跑时会在下次会话开场自动补触发（本地时区）</span>
             </div>
             <div class="dd-wrap" id="timeSelectWrap">
               <button type="button" class="dd-trigger" id="timeTrigger" aria-haspopup="listbox" aria-expanded="false" style="min-width:110px">
@@ -1651,7 +1734,7 @@ const html = `<!doctype html>
                 </span>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
               </button>
-              <div class="dd-popover time-popover" id="timePopover" hidden>
+              <div class="dd-popover time-popover" id="timePopover">
                 <div>
                   <div class="time-col-head">时</div>
                   <div class="time-col" id="timeHours"></div>
@@ -1665,15 +1748,24 @@ const html = `<!doctype html>
           </div>
           <div class="setting-row">
             <div class="setting-meta">
-              <span class="setting-title">整理模型</span>
-              <span class="setting-desc">用于后台提炼 Rollout 与合并热记忆摘要</span>
+              <span class="setting-title">整理模型与推理程度</span>
+              <span class="setting-desc">分别选择后台提炼 Rollout 与合并热记忆所用的模型与推理深度</span>
             </div>
-            <div class="dd-wrap" id="modelSelectWrap">
-              <button type="button" class="dd-trigger" id="modelTrigger" aria-haspopup="listbox" aria-expanded="false" style="min-width:210px">
-                <span id="modelTriggerLabel">Gemini 4 Hydrogen (Medium)</span>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
-              </button>
-              <div class="dd-popover" id="modelPopover" role="listbox" style="min-width:220px" hidden></div>
+            <div class="setting-ctrl" style="gap:8px;flex-wrap:wrap">
+              <div class="dd-wrap" id="modelSelectWrap">
+                <button type="button" class="dd-trigger" id="modelTrigger" aria-haspopup="listbox" aria-expanded="false" style="min-width:155px">
+                  <span id="modelTriggerLabel">Gemini Hydrogen</span>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+                </button>
+                <div class="dd-popover" id="modelPopover" role="listbox" style="min-width:176px"></div>
+              </div>
+              <div class="dd-wrap" id="effortSelectWrap">
+                <button type="button" class="dd-trigger" id="effortTrigger" aria-haspopup="listbox" aria-expanded="false" style="min-width:118px">
+                  <span id="effortTriggerLabel">Medium</span>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+                </button>
+                <div class="dd-popover" id="effortPopover" role="listbox" style="min-width:140px"></div>
+              </div>
             </div>
           </div>
         </div>

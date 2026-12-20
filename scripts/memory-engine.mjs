@@ -51,6 +51,8 @@ function loadConfig() {
 const MAX_DELTA_CHARS = 16000;
 const LOCK_TTL_MS = 30 * 60 * 1000; // 30 minutes
 const CATCHUP_INTERVAL_MS = 24 * 60 * 60 * 1000; // 24 hours
+const GLOBAL_AUDIT_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+const GLOBAL_AUDIT_ROLLOUT_THRESHOLD = 12;
 
 function ensureDir(dir) {
   fs.mkdirSync(dir, { recursive: true });
@@ -128,6 +130,9 @@ function defaultState() {
   return {
     version: 1,
     last_successful_run_at: null,
+    last_global_audit_at: null,
+    rollouts_since_global_audit: 0,
+    global_dirty: false,
     conversations: {},
     ignored: {}
   };
@@ -137,6 +142,8 @@ function loadState() {
   const s = readJsonSafe(STATE_FILE, defaultState());
   s.conversations ||= {};
   s.ignored ||= {};
+  if (typeof s.rollouts_since_global_audit !== 'number') s.rollouts_since_global_audit = 0;
+  if (typeof s.global_dirty !== 'boolean') s.global_dirty = false;
   return s;
 }
 
@@ -360,8 +367,23 @@ function resolveAgentApiInvocation(subArgs) {
     }
     return { command: 'agentapi', args: subArgs };
   }
+  if (process.platform === 'darwin') {
+    const unixBin = path.join(binDir, 'agentapi');
+    if (fs.existsSync(unixBin)) return { command: unixBin, args: subArgs };
+    const macCandidates = [
+      '/Applications/Antigravity.app/Contents/Resources/bin/language_server',
+      path.join(HOME, 'Applications', 'Antigravity.app', 'Contents', 'Resources', 'bin', 'language_server')
+    ];
+    for (const c of macCandidates) {
+      if (fs.existsSync(c)) return { command: c, args: ['agentapi', ...subArgs] };
+    }
+    return { command: 'agentapi', args: subArgs };
+  }
   const unixBin = path.join(binDir, 'agentapi');
-  return { command: fs.existsSync(unixBin) ? unixBin : 'agentapi', args: subArgs };
+  if (fs.existsSync(unixBin)) return { command: unixBin, args: subArgs };
+  const linuxCandidate = '/usr/share/antigravity/resources/bin/language_server';
+  if (fs.existsSync(linuxCandidate)) return { command: linuxCandidate, args: ['agentapi', ...subArgs] };
+  return { command: 'agentapi', args: subArgs };
 }
 
 function spawnCatchupRun() {
@@ -420,16 +442,20 @@ async function cmdSessionStart() {
     spawnCatchupRun();
   }
 
+  const rolloutHintDir = path.join(PROJECTS_DIR, '<project>', 'rollout_summaries');
+  const adHocHintDir = ns
+    ? path.join(PROJECTS_DIR, ns, 'ad_hoc_notes')
+    : path.join(GLOBAL_DIR, 'ad_hoc_notes');
+
   const sections = [];
   sections.push('## Memory (Codex v2 + Supermemory)');
   sections.push(
     'Use the injected MEMORY_SUMMARY as historical context: apply the user\'s actual preferences, corrections, decisions, and supported task scope. ' +
-    'Read a matching local rollout summary under `~/.gemini\\config\\memories\\projects\\<project>\\rollout_summaries\\` when its evidence or chronology could change your answer; otherwise do not retrieve history speculatively. ' +
+    `Read a matching local rollout summary under \`${rolloutHintDir}\` when its evidence or chronology could change your answer; otherwise do not retrieve history speculatively. ` +
     'For older or cross-project details not listed below, call `supermemory.search_memory` (namespace `' + (ns || 'default') + '`). ' +
     'Memory is not proof of current behavior—verify against actual code when warranted. ' +
-    'For an explicit remember/forget/correction request, append a brief note under `~/.gemini\\config\\memories\\' +
-    (ns ? `projects\\${ns}\\ad_hoc_notes\\` : 'global\\ad_hoc_notes\\') +
-    '` and sync via `supermemory.add_memory` / `forget_memory`.'
+    `For an explicit remember/forget/correction request, append a brief note under \`${adHocHintDir}\` ` +
+    'and sync via `supermemory.add_memory` / `forget_memory`.'
   );
 
   if (globalSummary || projectSummary) {
@@ -634,14 +660,30 @@ function extractUserRequest(content) {
 
 function inferNamespaceFromLines(lines) {
   const sample = lines.slice(0, 15).join('\n');
-  // Look for explicit namespace mention in prior SessionStart hook or file paths
-  const nsMatch = sample.match(/namespace\s+([a-z0-9_-]+)/i);
+  // Look for explicit namespace mention in prior SessionStart hook
+  const nsMatch = sample.match(/namespace\s+`?([a-z0-9_-]+)`?/i);
   if (nsMatch && nsMatch[1] && nsMatch[1] !== 'default') {
     return nsMatch[1].toLowerCase();
   }
-  const pathMatch = sample.match(/[A-Za-z]:\\+MyProject\\+([A-Za-z0-9 _-]+?)\\+/);
-  if (pathMatch && pathMatch[1]) {
-    return normalizeNamespace(pathMatch[1]);
+  // Look for explicit Workspace / CWD metadata injected by Antigravity or hooks
+  const wsMatch = sample.match(/(?:Workspace|Command Working Directory):\s*([^\r\n]+)/i)
+    || sample.match(/Active Workspaces:\s*\r?\n-\s*([^\r\n]+)/i);
+  if (wsMatch && wsMatch[1]) {
+    const inferred = normalizeNamespace(wsMatch[1].trim());
+    if (inferred) return inferred;
+  }
+  // Cross-platform fallback for common project root directories (Windows / macOS / Linux)
+  const pathPatterns = [
+    /[A-Za-z]:\\+(?:MyProject|Projects|Workspace|Repos|Code|src|dev)\\+([^\\/\r\n]+)/i,
+    /\/Users\/[^/\s]+\/(?:Projects|Workspace|Repos|Code|Developer|Documents|Desktop|dev)\/([^/\s\r\n]+)/i,
+    /\/home\/[^/\s]+\/(?:Projects|Workspace|Repos|Code|src|dev)\/([^/\s\r\n]+)/i
+  ];
+  for (const re of pathPatterns) {
+    const m = sample.match(re);
+    if (m && m[1]) {
+      const inferred = normalizeNamespace(m[1]);
+      if (inferred) return inferred;
+    }
   }
   return 'global';
 }
@@ -794,6 +836,7 @@ function cmdScan(argv) {
   // Pick readable source (prefer newer between brain & staging, falling back to staging if brain read is denied)
   const brainDirExists = fs.existsSync(BRAIN_DIR);
   const enriched = [];
+  let queueChanged = false;
   for (const c of candidates.values()) {
     if (c.conversation_id === excludeConvId) continue;
     if (state.ignored[c.conversation_id]) {
@@ -933,7 +976,9 @@ function cmdScan(argv) {
       is_incremental: Boolean(existingContent),
       existing_summary_path: existingPath || null,
       existing_summary_content: existingContent || null,
-      target_rollout_dir: path.join(PROJECTS_DIR, ns, 'rollout_summaries'),
+      target_rollout_dir: ns === 'global'
+        ? path.join(GLOBAL_DIR, 'rollout_summaries')
+        : path.join(PROJECTS_DIR, ns, 'rollout_summaries'),
       delta_text: deltaText
     });
   }
@@ -941,15 +986,35 @@ function cmdScan(argv) {
   if (stateDirty) {
     writeJsonAtomic(STATE_FILE, state);
     writeJsonAtomic(QUEUE_FILE, queue);
+  } else if (queueChanged) {
+    writeJsonAtomic(QUEUE_FILE, queue);
   }
 
   const adHocNotes = listAdHocNotes();
+  const hasGlobalNotes = adHocNotes.some((n) => n.scope === 'global');
+  const hasGlobalTask = tasks.some((t) => t.namespace === 'global');
+  const pendingRolloutTotal = (state.rollouts_since_global_audit || 0) + tasks.length;
+  const lastGlobalAuditMs = state.last_global_audit_at ? Date.parse(state.last_global_audit_at) : 0;
+  const globalAuditOverdue = (!lastGlobalAuditMs || Number.isNaN(lastGlobalAuditMs) || (now - lastGlobalAuditMs >= GLOBAL_AUDIT_INTERVAL_MS)) && pendingRolloutTotal > 0;
+  const globalReasons = [];
+  if (hasGlobalNotes) globalReasons.push('ad_hoc_notes');
+  if (hasGlobalTask) globalReasons.push('global_rollout');
+  if (state.global_dirty) globalReasons.push('global_dirty');
+  if (globalAuditOverdue) globalReasons.push('periodic_7d');
+  if (pendingRolloutTotal >= GLOBAL_AUDIT_ROLLOUT_THRESHOLD) globalReasons.push('rollout_threshold');
+
   const output = {
     memories_root: MEMORIES_DIR,
     pending_count: tasks.length,
     has_more: hasMore,
     remaining_candidates: remainingCandidates,
     access_denied_count: accessDenied.size,
+    global_review: {
+      should_review: globalReasons.length > 0,
+      reasons: globalReasons,
+      last_global_audit_at: state.last_global_audit_at || null,
+      rollouts_since_global_audit: state.rollouts_since_global_audit || 0
+    },
     tasks,
     ad_hoc_notes: adHocNotes
   };
@@ -971,14 +1036,20 @@ function cmdCommit(argv) {
   const queue = loadQueue();
   const prev = state.conversations[convId] || {};
 
+  const ns = flags.namespace || prev.namespace || 'global';
+  const skipped = Boolean(flags.skipped);
   state.conversations[convId] = {
-    namespace: flags.namespace || prev.namespace || 'global',
+    namespace: ns,
     summary_file: flags['summary-file'] || prev.summary_file || '',
     last_line: Number(flags['last-line'] ?? prev.last_line ?? 0),
     last_mtime_ms: Number(flags['mtime-ms'] ?? prev.last_mtime_ms ?? Date.now()),
-    skipped: Boolean(flags.skipped),
+    skipped,
     updated_at: new Date().toISOString()
   };
+  if (!skipped) {
+    state.rollouts_since_global_audit = (state.rollouts_since_global_audit || 0) + 1;
+    if (ns === 'global') state.global_dirty = true;
+  }
 
   delete queue.items[convId];
   removeStagedTranscript(convId);
@@ -997,13 +1068,24 @@ function cmdSyncStaging(argv) {
   process.stdout.write(JSON.stringify({ ok: true, synced, staging_dir: STAGING_DIR }));
 }
 
-function cmdFinishRun() {
+function cmdFinishRun(argv = []) {
   ensureBaseLayout();
+  const flags = parseFlags(argv);
   const state = loadState();
-  state.last_successful_run_at = new Date().toISOString();
+  const nowIso = new Date().toISOString();
+  state.last_successful_run_at = nowIso;
+  if (flags['global-audited']) {
+    state.last_global_audit_at = nowIso;
+    state.rollouts_since_global_audit = 0;
+    state.global_dirty = false;
+  }
   writeJsonAtomic(STATE_FILE, state);
   releaseLock();
-  process.stdout.write(JSON.stringify({ ok: true, last_successful_run_at: state.last_successful_run_at }));
+  process.stdout.write(JSON.stringify({
+    ok: true,
+    last_successful_run_at: state.last_successful_run_at,
+    last_global_audit_at: state.last_global_audit_at || null
+  }));
 }
 
 const [cmd, ...rest] = process.argv.slice(2);
@@ -1021,7 +1103,7 @@ switch (cmd) {
     cmdCommit(rest);
     break;
   case 'finish-run':
-    cmdFinishRun();
+    cmdFinishRun(rest);
     break;
   case 'sync-staging':
     cmdSyncStaging(rest);

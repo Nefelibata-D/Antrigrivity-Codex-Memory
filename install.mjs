@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import readline from 'node:readline';
-import { execSync } from 'node:child_process';
+import { execSync, execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -28,6 +28,17 @@ const HOOKS_FILE = path.join(GEMINI_CFG, 'hooks.json');
 const MEMORIES_DIR = path.join(GEMINI_CFG, 'memories');
 const BRAIN_DIR = path.join(HOME, '.gemini', 'antigravity', 'brain');
 const SIDECAR_FILE = path.join(GEMINI_CFG, 'sidecars', 'nightly-memory-consolidation', 'sidecar.json');
+const LOCAL_TZ = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Shanghai';
+
+function formatCmdPath(p) {
+  return /\s/.test(p) ? `"${p}"` : p;
+}
+
+function renderSkillTemplate(content) {
+  return content
+    .replaceAll('{{SCRIPT_CMD_PATH}}', formatCmdPath(SCRIPT_DST))
+    .replaceAll('{{MEMORIES_DIR}}', MEMORIES_DIR);
+}
 
 function log(msg) {
   console.log(`[antigrivity-memory] ${msg}`);
@@ -164,7 +175,12 @@ async function main() {
       log(`[预览] ${exists ? '覆盖' : '新增'}: ${rel} -> ${dst}`);
     } else {
       ensureDir(path.dirname(dst));
-      fs.copyFileSync(src, dst);
+      if (rel === 'skills/codex-memory-pipeline/SKILL.md') {
+        const rendered = renderSkillTemplate(fs.readFileSync(src, 'utf8'));
+        fs.writeFileSync(dst, rendered, 'utf8');
+      } else {
+        fs.copyFileSync(src, dst);
+      }
       log(`${exists ? '已更新' : '已新增'}: ${dst}`);
     }
     if (exists) updatedCount++;
@@ -198,7 +214,7 @@ async function main() {
     const sidecarConfig = {
       builtin: 'schedule',
       args: [
-        'CRON_TZ=Asia/Shanghai 30 23 * * *',
+        `CRON_TZ=${LOCAL_TZ} 30 23 * * *`,
         'agentapi',
         'new-conversation',
         '--model=gemini-4-hydrogen-medium',
@@ -208,11 +224,11 @@ async function main() {
       ],
       restart_policy: 'always',
       display_name: 'Memory Consolidation',
-      description: 'Every night at 23:30 (Asia/Shanghai), runs the offline memory consolidation pipeline.',
+      description: `Every night at 23:30 (${LOCAL_TZ}), runs the offline memory consolidation pipeline.`,
       agent_permissions: {
         workspace_uris: wsDirs.map((d) => pathToFileURL(d).href),
         access_grants: [
-          ...withReal(SCRIPT_DST).map((p) => `command(node ${p})`),
+          ...withReal(SCRIPT_DST).map((p) => `command(node ${formatCmdPath(p)})`),
           ...withReal(scriptDir).map((p) => `read_file(${p})`),
           ...withReal(MEMORIES_DIR).map((p) => `read_file(${p})`),
           ...withReal(MEMORIES_DIR).map((p) => `write_file(${p})`),
@@ -244,7 +260,7 @@ async function main() {
       log('检测到插件 node_modules 已存在，跳过 npm install。');
     }
     log('正在构建 memory-dashboard 界面...');
-    execSync('node build.mjs', { cwd: PLUGIN_DST, stdio: 'inherit' });
+    execFileSync(process.execPath, ['build.mjs'], { cwd: PLUGIN_DST, stdio: 'inherit' });
   } else {
     log('[预览] 如缺少 node_modules 将执行 npm install，随后执行 node build.mjs');
   }
