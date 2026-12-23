@@ -54,7 +54,7 @@ if (fs.existsSync(tplPath)) {
 
 execFileSync('git', ['add', 'plugin/plugin.json', 'plugin/package.json', 'plugin/src/template.html'], { cwd: __dirname, stdio: 'inherit' });
 execFileSync('git', ['commit', '-m', `chore(release): ${tag}`], { cwd: __dirname, stdio: 'inherit' });
-execFileSync('git', ['tag', '-a', tag, '-m', `${tag}\n\n${notes}`], { cwd: __dirname, stdio: 'inherit' });
+execFileSync('git', ['tag', '-a', '--cleanup=verbatim', tag, '-m', `${tag}\n\n${notes}`], { cwd: __dirname, stdio: 'inherit' });
 execFileSync('git', ['push', 'origin', 'main', tag], { cwd: __dirname, stdio: 'inherit' });
 
 try {
