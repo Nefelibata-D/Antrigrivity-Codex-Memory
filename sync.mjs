@@ -32,13 +32,17 @@ function copyFile(src, dst, rel) {
   console.log(`Synced: ${path.relative(__dirname, src)} -> ${dst}`);
 }
 
+const pluginSrcFiles = fs.readdirSync(path.join(__dirname, 'plugin', 'src'))
+  .filter((f) => fs.statSync(path.join(__dirname, 'plugin', 'src', f)).isFile())
+  .map((f) => [`plugin/src/${f}`, path.join(PLUGIN_DST, 'src', f)]);
+
 const files = [
   ['plugin/package.json', path.join(PLUGIN_DST, 'package.json')],
   ['plugin/plugin.json', path.join(PLUGIN_DST, 'plugin.json')],
   ['plugin/mcp_config.json', path.join(PLUGIN_DST, 'mcp_config.json')],
   ['plugin/server.mjs', path.join(PLUGIN_DST, 'server.mjs')],
   ['plugin/build.mjs', path.join(PLUGIN_DST, 'build.mjs')],
-  ['plugin/src/app.js', path.join(PLUGIN_DST, 'src', 'app.js')],
+  ...pluginSrcFiles,
   ['scripts/memory-engine.mjs', path.join(GEMINI_CFG, 'scripts', 'memory-engine.mjs')],
   ['skills/codex-memory-pipeline/SKILL.md', path.join(GEMINI_CFG, 'skills', 'codex-memory-pipeline', 'SKILL.md')],
   ['rules/supermemory.md', path.join(GEMINI_CFG, 'rules', 'supermemory.md')],

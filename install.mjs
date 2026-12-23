@@ -114,13 +114,20 @@ async function main() {
   log(`目标配置目录: ${GEMINI_CFG}`);
   if (DRY_RUN) log('当前为 --dry-run 预览模式，不会实际修改任何文件。');
 
+  const pluginSrcDir = path.join(__dirname, 'plugin', 'src');
+  const pluginSrcFiles = fs.existsSync(pluginSrcDir)
+    ? fs.readdirSync(pluginSrcDir)
+        .filter((f) => fs.statSync(path.join(pluginSrcDir, f)).isFile())
+        .map((f) => [`plugin/src/${f}`, path.join(PLUGIN_DST, 'src', f)])
+    : [];
+
   const files = [
     ['plugin/package.json', path.join(PLUGIN_DST, 'package.json')],
     ['plugin/plugin.json', path.join(PLUGIN_DST, 'plugin.json')],
     ['plugin/mcp_config.json', path.join(PLUGIN_DST, 'mcp_config.json')],
     ['plugin/server.mjs', path.join(PLUGIN_DST, 'server.mjs')],
     ['plugin/build.mjs', path.join(PLUGIN_DST, 'build.mjs')],
-    ['plugin/src/app.js', path.join(PLUGIN_DST, 'src', 'app.js')],
+    ...pluginSrcFiles,
     ['plugin/assets/logo.png', path.join(PLUGIN_DST, 'assets', 'logo.png')],
     ['scripts/memory-engine.mjs', SCRIPT_DST],
     ['skills/codex-memory-pipeline/SKILL.md', SKILL_DST],

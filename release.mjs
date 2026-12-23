@@ -42,15 +42,17 @@ function updateJsonVersion(relPath) {
 updateJsonVersion('plugin/plugin.json');
 updateJsonVersion('plugin/package.json');
 
-// Update displayed version pill in build.mjs if present
-const buildPath = path.join(__dirname, 'plugin/build.mjs');
-const buildSrc = fs.readFileSync(buildPath, 'utf8').replace(
-  /id="updStatusPill" data-tone="info">当前 v[0-9.]+</,
-  `id="updStatusPill" data-tone="info">当前 ${tag}<`
-);
-fs.writeFileSync(buildPath, buildSrc, 'utf8');
+// Update displayed version pill in template.html if present
+const tplPath = path.join(__dirname, 'plugin/src/template.html');
+if (fs.existsSync(tplPath)) {
+  const tplSrc = fs.readFileSync(tplPath, 'utf8').replace(
+    /id="updStatusPill" data-tone="info">当前 v[0-9.]+</,
+    `id="updStatusPill" data-tone="info">当前 ${tag}<`
+  );
+  fs.writeFileSync(tplPath, tplSrc, 'utf8');
+}
 
-execFileSync('git', ['add', 'plugin/plugin.json', 'plugin/package.json', 'plugin/build.mjs'], { cwd: __dirname, stdio: 'inherit' });
+execFileSync('git', ['add', 'plugin/plugin.json', 'plugin/package.json', 'plugin/src/template.html'], { cwd: __dirname, stdio: 'inherit' });
 execFileSync('git', ['commit', '-m', `chore(release): ${tag}`], { cwd: __dirname, stdio: 'inherit' });
 execFileSync('git', ['tag', '-a', tag, '-m', `${tag}\n\n${notes}`], { cwd: __dirname, stdio: 'inherit' });
 execFileSync('git', ['push', 'origin', 'main', tag], { cwd: __dirname, stdio: 'inherit' });

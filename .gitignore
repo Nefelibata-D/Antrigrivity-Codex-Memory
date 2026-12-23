@@ -1,5 +1,6 @@
 node_modules/
 plugin/dist/
+codex-ref/
 .DS_Store
 Thumbs.db
 *.log
