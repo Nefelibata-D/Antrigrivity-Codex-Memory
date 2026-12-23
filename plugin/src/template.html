@@ -1,0 +1,508 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Memory</title>
+  <style>
+/*__STYLES__*/
+  </style>
+</head>
+<body>
+  <div class="page">
+    <div class="shell">
+      <header class="header">
+        <div class="header-left">
+          <span class="brand-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+          </span>
+          <h1>Memory</h1>
+        </div>
+        <div class="toolbar">
+          <div class="tabs nav-tabs" role="tablist" id="mainTabs">
+            <button class="tab" role="tab" data-view="overview" aria-selected="true">概览</button>
+            <button class="tab" role="tab" data-view="queue" aria-selected="false"><span data-i18n="tab_queue">待整理</span><span class="tab-badge" id="queueTabBadge" hidden>0</span></button>
+            <button class="tab" role="tab" data-view="summary" aria-selected="false">热记忆</button>
+            <button class="tab" role="tab" data-view="rollouts" aria-selected="false">历史记录</button>
+            <button class="tab" role="tab" data-view="notes" aria-selected="false">快捷便签</button>
+            <button class="tab" role="tab" data-view="settings" aria-selected="false">设置</button>
+          </div>
+          <button class="btn icon-btn" id="btnRefresh" title="刷新数据" aria-label="刷新数据">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+          </button>
+          <button class="btn icon-btn" id="btnHotReload" title="热重载最新界面" aria-label="热重载最新界面">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <div class="subbar">
+        <div class="subbar-left">
+          <span class="pill" id="statusPill" data-tone="ok"><span class="dot"></span><span id="statusText">空闲</span></span>
+          <span class="pill" id="modelPill" data-tone="info">Gemini Hydrogen (Medium)</span>
+        </div>
+        <div class="toolbar">
+          <button class="btn" id="btnUnlock" hidden>释放锁</button>
+        </div>
+      </div>
+
+      <!-- VIEW 1: OVERVIEW -->
+      <section id="view-overview" class="view-scroll">
+        <div class="metrics">
+          <div class="metric-card">
+            <div class="metric-lbl">
+              <span>已纳管会话</span>
+              <div class="metric-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></div>
+            </div>
+            <div class="metric-val" id="mTracked">0</div>
+            <div class="kpi-sub" id="mTrackedSub">0 Rollouts</div>
+            <div class="spark-host" id="sparkTracked"></div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-lbl">
+              <span>热记忆总量</span>
+              <div class="metric-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg></div>
+            </div>
+            <div class="metric-val" id="mTotalBytes">0 B</div>
+            <div class="kpi-sub" id="mTotalBytesSub">占用 0%</div>
+            <div class="spark-host" id="sparkBytes"></div>
+          </div>
+          <div class="metric-card metric-clickable" id="pruneMetricCard" title="点击查看清理明细">
+            <div class="metric-lbl">
+              <span>可清理旧记录</span>
+              <div class="metric-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg></div>
+            </div>
+            <div class="metric-val" id="mPruneCount">0</div>
+            <div class="kpi-sub" id="mPruneSub">保留 7 天，无需清理</div>
+            <div class="spark-host" id="sparkPrune"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <h2>记忆活动热力图</h2>
+              <span class="pill" id="heatSummaryPill" data-tone="info">0 天活跃</span>
+            </div>
+            <div class="heat-ctrl">
+              <div class="heat-nav">
+                <button type="button" class="heat-nav-btn" id="btnHeatPrev" aria-label="Previous quarter">‹</button>
+                <span class="heat-q-label" id="heatQuarterLabel">2026 Q4</span>
+                <button type="button" class="heat-nav-btn" id="btnHeatNext" aria-label="Next quarter">›</button>
+              </div>
+              <div class="tabs" id="heatmapTabs">
+                <button class="tab" data-hmode="rollouts" aria-selected="true">Rollouts</button>
+                <button class="tab" data-hmode="bytes" aria-selected="false">字节数</button>
+              </div>
+            </div>
+          </div>
+          <div class="pt-heat">
+            <div class="pt-heat-grid" id="heatmapGrid"></div>
+            <div class="pt-heat-axis" id="heatmapAxis"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>记忆空间容量</h2>
+            <span class="pill" id="overviewCapPill">开场拼装上限 8,900 B</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>空间</th>
+                  <th style="width:42%">热记忆占用</th>
+                  <th class="num">字节 / 预算</th>
+                  <th class="num">Rollouts</th>
+                  <th class="num">待合并便签</th>
+                </tr>
+              </thead>
+              <tbody id="scopesTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 1.5: PENDING QUEUE -->
+      <section id="view-queue" class="card view-card" hidden>
+        <div class="card-head">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <h2 data-i18n="queue_title">待整理队列</h2>
+            <span class="pill" id="queueBadge">0 条</span>
+          </div>
+          <div class="tabs" id="queueSubTabs">
+            <button type="button" class="tab" data-qtab="pending" aria-selected="true" data-i18n="qtab_pending">待整理</button>
+            <button type="button" class="tab" data-qtab="ignored" aria-selected="false"><span data-i18n="qtab_ignored">已屏蔽</span><span class="tab-badge" id="ignoredCountBadge" hidden>0</span></button>
+          </div>
+        </div>
+        <div class="card-body scroll" style="padding:0">
+          <div class="table-wrap" id="queueTableWrap"></div>
+          <div class="table-wrap" id="ignoredTableWrap" hidden></div>
+        </div>
+      </section>
+
+      <!-- VIEW 2: HOT MEMORY -->
+      <section id="view-summary" class="card view-card allow-overflow" hidden>
+        <div class="card-head">
+          <div class="card-head-left">
+            <span class="scope-slot" id="scopeSlotSummary">
+              <div class="dd-wrap scope-inline" id="scopeSelectWrap" hidden>
+                <button type="button" class="dd-trigger" id="scopeTrigger" aria-haspopup="listbox" aria-expanded="false">
+                  <span class="dd-opt-left">
+                    <span class="dd-dot" id="scopeTriggerDot" data-tone="blue"></span>
+                    <span id="scopeTriggerLabel">cashbook</span>
+                  </span>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+                </button>
+                <div class="dd-popover" id="scopePopover" role="listbox" style="left:0;right:auto;transform-origin:top left"></div>
+              </div>
+            </span>
+            <span class="summary-file-label" id="summaryTitle">memory_summary.md</span>
+            <span class="budget-wrap">
+              <svg class="budget-ring" viewBox="0 0 18 18" aria-hidden="true">
+                <circle class="budget-ring-bg" cx="9" cy="9" r="6.5" />
+                <circle class="budget-ring-arc" id="budgetRingArc" cx="9" cy="9" r="6.5" />
+              </svg>
+              <span class="pill" id="budgetText" data-tone="info">0 / 6000 B</span>
+            </span>
+          </div>
+          <div class="toolbar">
+            <div class="tabs" id="modeTabs">
+              <button class="tab" data-mode="preview" aria-selected="true">预览</button>
+              <button class="tab" data-mode="edit" aria-selected="false">编辑</button>
+            </div>
+            <button class="btn primary" id="btnSaveSummary" hidden>保存修改</button>
+            <button class="btn danger" id="btnDeleteScope" hidden data-i18n="btn_del_scope">删除空间</button>
+          </div>
+        </div>
+        <div class="card-body scroll">
+          <div class="md-view" id="summaryPreview"></div>
+          <textarea class="editor" id="summaryEditor" hidden placeholder="当前空间暂无 memory_summary.md..."></textarea>
+        </div>
+      </section>
+
+      <!-- VIEW 3: ROLLOUTS -->
+      <section id="view-rollouts" class="split" hidden>
+        <div class="card allow-overflow">
+          <div class="card-head rollout-head">
+            <span class="scope-slot" id="scopeSlotRollouts"></span>
+            <button type="button" class="btn prune-trigger-btn" id="btnOpenPruneModal" title="清理超期旧记录">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+              <span id="btnOpenPruneLabel">清理</span>
+            </button>
+          </div>
+          <div class="rollout-search-bar">
+            <div class="search-box rollout-search-full">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <input id="rolloutSearch" type="text" placeholder="搜索记录..." />
+            </div>
+          </div>
+          <div class="rollout-list" id="rolloutList"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-body scroll">
+            <div class="md-view" id="rolloutDetailBody"><div class="empty">点击左侧 Rollout 摘要即可阅读完整任务历史与关键路径</div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 4: AD-HOC NOTES -->
+      <section id="view-notes" class="card view-card allow-overflow" hidden>
+        <div class="card-head">
+          <div class="card-head-left">
+            <span class="scope-slot" id="scopeSlotNotes"></span>
+            <h2>快捷便签</h2>
+          </div>
+          <span class="pill" id="notesCountPill" data-tone="info">0 条待合并</span>
+        </div>
+        <div class="card-body" style="flex:1;min-height:0">
+          <div class="chip-row">
+            <button class="chip" data-prefix="记住：">+ 记住</button>
+            <button class="chip" data-prefix="纠正：">+ 纠正</button>
+            <button class="chip" data-prefix="忘记：">+ 忘记</button>
+          </div>
+          <div class="input-row">
+            <input class="text-input" id="noteInput" type="text" placeholder="输入希望长期记住、纠正或删除的规则，下次整理将自动合并..." />
+            <button class="btn primary" id="btnAddNote">添加便签</button>
+          </div>
+          <div id="notesList" class="notes-scroll"></div>
+        </div>
+      </section>
+
+      <!-- VIEW 5: SETTINGS -->
+      <section id="view-settings" class="view-scroll" hidden>
+        <div class="card">
+          <div class="card-head">
+            <h2>Supermemory MCP 连接</h2>
+            <span class="pill" id="smStatusPill" data-tone="ok"><span class="dot"></span>检测中</span>
+          </div>
+          <div class="setting-row">
+            <div class="setting-meta">
+              <span class="setting-title">启用 Supermemory 云端双写</span>
+              <span class="setting-desc" id="smStatusDetail">正在检测本地 mcp_config.json...</span>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="cfgSmEnabled" checked />
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="card allow-overflow">
+          <div class="card-head">
+            <h2>自动整理策略</h2>
+          </div>
+          <div class="setting-row">
+            <div class="setting-meta">
+              <span class="setting-title">每日自动整理时间</span>
+              <span class="setting-desc">漏跑时会在下次会话开场自动补触发（本地时区）</span>
+            </div>
+            <div class="dd-wrap" id="timeSelectWrap">
+              <button type="button" class="dd-trigger" id="timeTrigger" aria-haspopup="listbox" aria-expanded="false" style="min-width:110px">
+                <span class="dd-opt-left">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                  <span id="timeTriggerLabel" style="font-variant-numeric:tabular-nums">23:30</span>
+                </span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+              </button>
+              <div class="dd-popover time-popover" id="timePopover">
+                <div>
+                  <div class="time-col-head">时</div>
+                  <div class="time-col" id="timeHours"></div>
+                </div>
+                <div>
+                  <div class="time-col-head">分</div>
+                  <div class="time-col" id="timeMinutes"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-meta">
+              <span class="setting-title">整理模型与推理程度</span>
+              <span class="setting-desc">分别选择后台提炼 Rollout 与合并热记忆所用的模型与推理深度</span>
+            </div>
+            <div class="setting-ctrl" style="gap:8px;flex-wrap:wrap">
+              <div class="dd-wrap" id="modelSelectWrap">
+                <button type="button" class="dd-trigger" id="modelTrigger" aria-haspopup="listbox" aria-expanded="false" style="min-width:155px">
+                  <span id="modelTriggerLabel">Gemini Hydrogen</span>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+                </button>
+                <div class="dd-popover" id="modelPopover" role="listbox" style="min-width:176px"></div>
+              </div>
+              <div class="dd-wrap" id="effortSelectWrap">
+                <button type="button" class="dd-trigger" id="effortTrigger" aria-haspopup="listbox" aria-expanded="false" style="min-width:118px">
+                  <span id="effortTriggerLabel">Medium</span>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+                </button>
+                <div class="dd-popover" id="effortPopover" role="listbox" style="min-width:140px"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>热记忆容量与比例</h2>
+            <span class="pill" id="cfgRatioVal" data-tone="info">Global 33% / Project 67%</span>
+          </div>
+          <div class="setting-row">
+            <div class="setting-meta">
+              <span class="setting-title">开场拼装总上限 (Bytes)</span>
+              <span class="setting-desc">SessionStart 注入时的 UTF-8 字节预算上限 (3,000 - 32,000)</span>
+            </div>
+            <div class="setting-ctrl">
+              <div class="num-stepper">
+                <button type="button" class="step-btn" id="btnBytesDec" aria-label="减少 500 字节">−</button>
+                <input type="number" class="step-input" id="cfgMaxBytes" min="3000" max="32000" step="100" value="8900" />
+                <span class="step-unit">B</span>
+                <button type="button" class="step-btn" id="btnBytesInc" aria-label="增加 500 字节">+</button>
+              </div>
+            </div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-meta">
+              <span class="setting-title">Global / Project 空间比例</span>
+              <span class="setting-desc">拖动滑块调整全局记忆与单项目热记忆的预算分配</span>
+            </div>
+            <div class="setting-ctrl">
+              <div class="slider-wrap">
+                <span class="slider-val" id="cfgRatioPct">33%</span>
+                <input type="range" class="custom-slider" id="cfgGlobalRatio" min="10" max="80" step="1" value="33" />
+              </div>
+            </div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-meta">
+              <span class="setting-title" data-i18n="set_lang_title">界面语言</span>
+              <span class="setting-desc" data-i18n="set_lang_desc">切换仪表盘显示语言（中文 / English）</span>
+            </div>
+            <div class="tabs" id="langTabs">
+              <button type="button" class="tab" data-lang="zh" aria-selected="true">中文</button>
+              <button type="button" class="tab" data-lang="en" aria-selected="false">English</button>
+            </div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-meta">
+              <span class="setting-title" data-i18n="set_toast_title">整理完成弹窗提示</span>
+              <span class="setting-desc" data-i18n="set_toast_desc">后台记忆整理完成后，在右下角弹出简洁摘要</span>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="cfgConsolidationToast" checked />
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+          <div class="setting-row">
+            <div class="setting-meta">
+              <span class="setting-title" data-i18n="set_auto_upd_title">自动检查更新</span>
+              <span class="setting-desc" data-i18n="set_auto_upd_desc">发现新版本时自动弹出更新日志</span>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="cfgAutoUpdate" checked />
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2 data-i18n="set_prune_card">存储与自动清理</h2>
+            <span class="pill" id="cfgPruneStatusPill" data-tone="ok">每日自动清理</span>
+          </div>
+          <div class="setting-row">
+            <div class="setting-meta">
+              <span class="setting-title" data-i18n="set_auto_prune_title">每日整理后自动清理</span>
+              <span class="setting-desc" data-i18n="set_auto_prune_desc">开启后每次定时整理结束会自动删除超期或超量的旧 Rollout 及陈旧状态</span>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="cfgAutoPrune" checked />
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+          <div class="setting-row">
+            <div class="setting-meta">
+              <span class="setting-title" data-i18n="set_ret_days_title">历史 Rollout 保留天数</span>
+              <span class="setting-desc" data-i18n="set_ret_days_desc">超过天数且不再被摘要直接引用的旧记录将被清理（默认 7 天，0 表示不按天数清理）</span>
+            </div>
+            <div class="setting-ctrl">
+              <div class="num-stepper">
+                <button type="button" class="step-btn" id="btnRetDec" aria-label="减少 1 天">−</button>
+                <input type="number" class="step-input" id="cfgRetentionDays" min="0" max="365" step="1" value="7" />
+                <span class="step-unit">天</span>
+                <button type="button" class="step-btn" id="btnRetInc" aria-label="增加 1 天">+</button>
+              </div>
+            </div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-meta">
+              <span class="setting-title" data-i18n="set_max_rollouts_title">单空间保留篇数上限</span>
+              <span class="setting-desc" data-i18n="set_max_rollouts_desc">单个项目空间最多保留的热 Rollout 篇数（默认 20 篇，摘要直接引用的记录自动豁免）</span>
+            </div>
+            <div class="setting-ctrl">
+              <div class="num-stepper">
+                <button type="button" class="step-btn" id="btnMaxRolDec" aria-label="减少 5 篇">−</button>
+                <input type="number" class="step-input" id="cfgMaxRollouts" min="5" max="200" step="5" value="20" />
+                <span class="step-unit">篇</span>
+                <button type="button" class="step-btn" id="btnMaxRolInc" aria-label="增加 5 篇">+</button>
+              </div>
+            </div>
+          </div>
+          <div class="setting-row" style="justify-content:flex-end">
+            <button type="button" class="btn primary" id="btnSaveConfig">保存设置</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2 data-i18n="set_upd_card">版本与自动更新</h2>
+            <span class="pill" id="updStatusPill" data-tone="info">当前 v1.1.5</span>
+          </div>
+          <div class="setting-row">
+            <div class="setting-meta">
+              <span class="setting-title">Antigrivity Memory 插件</span>
+              <span class="setting-desc" id="updDetail">从 GitHub Releases 检查最新版本并支持一键在线更新</span>
+            </div>
+            <div class="setting-ctrl">
+              <button type="button" class="btn" id="btnCheckUpdate">检查更新</button>
+              <button type="button" class="btn primary" id="btnApplyUpdate" hidden>立即更新</button>
+            </div>
+          </div>
+          <div class="update-banner" id="updateBanner" hidden>
+            <div class="update-banner-head">
+              <span class="update-banner-title">
+                <span class="pill" data-tone="ok" id="updNewTagPill">v1.1.0</span>
+                <span id="updReleaseName">发现新版本</span>
+              </span>
+            </div>
+            <div class="update-notes" id="updReleaseNotes"></div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+  <div class="hover-tip" id="hoverTip"></div>
+  <div class="toast-bar" id="toast"></div>
+  <div class="summary-toast" id="consolidationToast" role="status" aria-live="polite">
+    <div class="summary-toast-head">
+      <span class="summary-toast-title">
+        <span class="dot" style="width:7px;height:7px;border-radius:50%;background:var(--success);display:inline-block"></span>
+        <span id="cToastTitle">记忆整理已完成</span>
+      </span>
+      <button type="button" class="modal-close" id="btnCloseCToast" aria-label="Close">×</button>
+    </div>
+    <div class="summary-toast-body" id="cToastBody"></div>
+  </div>
+  <div class="modal-backdrop" id="updateModalBackdrop" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="updModalTitle">
+      <div class="modal-head">
+        <div class="modal-head-left">
+          <h3 class="modal-title" id="updModalTitle">发现新版本</h3>
+          <span class="pill" data-tone="ok" id="updModalTag">v1.1.4</span>
+        </div>
+        <button type="button" class="modal-close" id="btnCloseUpdModal" aria-label="Close">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="md-view" id="updModalNotes"></div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn" id="btnDismissUpdModal">稍后提醒</button>
+        <button type="button" class="btn primary" id="btnConfirmUpdModal">立即更新</button>
+      </div>
+    </div>
+  </div>
+  <div class="modal-backdrop" id="deleteScopeModalBackdrop" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="delScopeModalTitle" style="width:min(420px,100%)">
+      <div class="modal-head">
+        <div class="modal-head-left">
+          <h3 class="modal-title" id="delScopeModalTitle" data-i18n="del_scope_title">删除记忆空间</h3>
+        </div>
+        <button type="button" class="modal-close" id="btnCloseDelScopeModal" aria-label="Close">×</button>
+      </div>
+      <div class="modal-body" id="delScopeModalBody"></div>
+      <div class="modal-foot">
+        <button type="button" class="btn" id="btnCancelDelScope" data-i18n="btn_cancel">取消</button>
+        <button type="button" class="btn danger-solid" id="btnConfirmDelScope" data-i18n="btn_confirm_del">确认删除</button>
+      </div>
+    </div>
+  </div>
+  <div class="modal-backdrop" id="pruneModalBackdrop" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="pruneModalTitle" style="width:min(460px,100%)">
+      <div class="modal-head">
+        <div class="modal-head-left">
+          <h3 class="modal-title" id="pruneModalTitle">清理历史记录</h3>
+          <span class="pill" data-tone="info" id="prunePolicyPill">保留 7 天</span>
+        </div>
+        <button type="button" class="modal-close" id="btnClosePruneModal" aria-label="Close">×</button>
+      </div>
+      <div class="modal-body" id="pruneModalBody"></div>
+      <div class="modal-foot">
+        <button type="button" class="btn" id="btnCancelPrune">取消</button>
+        <button type="button" class="btn danger-solid" id="btnConfirmPrune">确认清理</button>
+      </div>
+    </div>
+  </div>
+  <script>/*__SCRIPT__*/</script>
+</body>
+</html>

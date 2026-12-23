@@ -3,6 +3,9 @@ import {
   applyDocumentTheme,
   applyHostStyleVariables,
 } from '@modelcontextprotocol/ext-apps';
+import { I18N } from './i18n.js';
+import { MODEL_FAMILIES, getModelFamily, parseModelId, composeModelId, formatModelLabel } from './models.js';
+import { getScopeTone, escapeHtml, renderMarkdown, fmtTime, fmtBytes } from './utils.js';
 
 const app = new App({ name: 'Memory', version: '1.0.0' }, {});
 
@@ -28,151 +31,6 @@ let cToastTimer = null;
 let lastSeenRunAt = null;
 let cachedUpdateInfo = null;
 let autoUpdateChecked = false;
-
-const I18N = {
-  zh: {
-    tab_overview: '概览',
-    tab_queue: '待整理',
-    tab_summary: '热记忆',
-    tab_rollouts: '历史记录',
-    tab_notes: '快捷便签',
-    tab_settings: '设置',
-    btn_del_scope: '删除空间',
-    del_scope_title: '删除记忆空间',
-    btn_cancel: '取消',
-    btn_confirm_del: '确认删除',
-    qtab_pending: '待整理',
-    qtab_ignored: '已屏蔽',
-    set_ignore_card: '屏蔽项目 / 工作区',
-    set_ignore_title: '不收集记忆的项目空间',
-    set_ignore_desc: '加入屏蔽列表的项目/工作区（如文件夹名小写）将跳过入队与扫描，不再收集记忆',
-    btn_add_ignore_scope: '添加屏蔽',
-    btn_unlock: '释放锁',
-    btn_refresh: '刷新',
-    btn_hot_reload: '热重载',
-    status_busy: '整理运行中…',
-    status_ok: '运行正常',
-    m_tracked: '已纳管会话',
-    m_bytes: '热记忆总量',
-    m_queue: '待整理队列',
-    heat_title: '记忆活动热力图',
-    heat_bytes: '字节数',
-    cap_title: '记忆空间容量',
-    th_scope: '空间',
-    th_usage: '热记忆占用',
-    th_budget: '字节 / 预算',
-    th_notes: '待合并便签',
-    queue_title: '待整理队列',
-    queue_empty: '当前没有待整理的新对话',
-    th_conv: '会话名称',
-    th_time: '登记时间',
-    mode_preview: '预览',
-    mode_edit: '编辑',
-    btn_save_summary: '保存修改',
-    search_ph: '搜索记录...',
-    notes_title: '快捷便签 (ad_hoc_notes)',
-    note_ph: '输入希望长期记住、纠正或删除的规则，下次整理将自动合并...',
-    btn_add_note: '添加便签',
-    set_sm_card: 'Supermemory MCP 连接',
-    set_sm_title: '启用 Supermemory 云端双写',
-    set_sched_card: '自动整理策略',
-    set_time_title: '每日自动整理时间',
-    set_time_desc: '漏跑时会在下次会话开场自动补触发（本地时区）',
-    set_model_title: '整理模型与推理程度',
-    set_model_desc: '分别选择后台提炼 Rollout 与合并热记忆所用的模型与推理深度',
-    set_cap_card: '热记忆容量与比例',
-    set_bytes_title: '开场拼装总上限 (Bytes)',
-    set_bytes_desc: 'SessionStart 注入时的 UTF-8 字节预算上限 (3,000 - 32,000)',
-    set_ratio_title: 'Global / Project 空间比例',
-    set_ratio_desc: '拖动滑块调整全局记忆与单项目热记忆的预算分配',
-    set_lang_title: '界面语言',
-    set_lang_desc: '切换仪表盘显示语言（中文 / English）',
-    set_toast_title: '整理完成弹窗提示',
-    set_toast_desc: '后台记忆整理完成后，在右下角弹出简洁摘要',
-    set_auto_upd_title: '自动检查更新',
-    set_auto_upd_desc: '发现新版本时自动弹出更新日志',
-    btn_save_cfg: '保存设置',
-    set_upd_card: '版本与自动更新',
-    btn_check_upd: '检查更新',
-    btn_apply_upd: '立即更新',
-    modal_upd_title: '发现新版本',
-    modal_upd_later: '稍后提醒',
-    modal_upd_now: '立即更新',
-    modal_no_notes: '暂无更新说明',
-    ctoast_title: '记忆整理已完成',
-  },
-  en: {
-    tab_overview: 'Overview',
-    tab_queue: 'Queue',
-    tab_summary: 'Hot Memory',
-    tab_rollouts: 'Rollouts',
-    tab_notes: 'Notes',
-    tab_settings: 'Settings',
-    btn_del_scope: 'Delete Space',
-    del_scope_title: 'Delete Memory Space',
-    btn_cancel: 'Cancel',
-    btn_confirm_del: 'Delete',
-    qtab_pending: 'Pending',
-    qtab_ignored: 'Ignored',
-    set_ignore_card: 'Ignored Projects / Workspaces',
-    set_ignore_title: 'Exclude Project Spaces from Memory',
-    set_ignore_desc: 'Projects listed here (lowercase folder/namespace name) will be skipped during enqueue and scan',
-    btn_add_ignore_scope: 'Add',
-    btn_unlock: 'Unlock',
-    btn_refresh: 'Refresh',
-    btn_hot_reload: 'Hot Reload',
-    status_busy: 'Consolidating…',
-    status_ok: 'Healthy',
-    m_tracked: 'Tracked Sessions',
-    m_bytes: 'Hot Memory Size',
-    m_queue: 'Pending Queue',
-    heat_title: 'Memory Activity Heatmap',
-    heat_bytes: 'Bytes',
-    cap_title: 'Memory Space Capacity',
-    th_scope: 'Space',
-    th_usage: 'Usage',
-    th_budget: 'Bytes / Budget',
-    th_notes: 'Pending Notes',
-    queue_title: 'Pending Queue',
-    queue_empty: 'No pending conversations to consolidate',
-    th_conv: 'Conversation',
-    th_time: 'Queued At',
-    mode_preview: 'Preview',
-    mode_edit: 'Edit',
-    btn_save_summary: 'Save',
-    search_ph: 'Search rollouts...',
-    notes_title: 'Ad-hoc Notes (ad_hoc_notes)',
-    note_ph: 'Add a rule to remember, correct, or forget on next consolidation...',
-    btn_add_note: 'Add Note',
-    set_sm_card: 'Supermemory MCP Connection',
-    set_sm_title: 'Enable Supermemory Cloud Sync',
-    set_sched_card: 'Consolidation Schedule',
-    set_time_title: 'Daily Consolidation Time',
-    set_time_desc: 'Auto-catches up on next SessionStart if missed (local timezone)',
-    set_model_title: 'Model & Reasoning Effort',
-    set_model_desc: 'Choose the model and thinking effort used for background consolidation',
-    set_cap_card: 'Hot Memory Budget & Ratio',
-    set_bytes_title: 'SessionStart Injection Cap (Bytes)',
-    set_bytes_desc: 'UTF-8 byte budget for SessionStart injection (3,000 - 32,000)',
-    set_ratio_title: 'Global / Project Ratio',
-    set_ratio_desc: 'Adjust budget split between Global and per-project summaries',
-    set_lang_title: 'Language',
-    set_lang_desc: 'Switch dashboard display language (中文 / English)',
-    set_toast_title: 'Consolidation Completion Popup',
-    set_toast_desc: 'Show a concise summary card in the bottom-right when done',
-    set_auto_upd_title: 'Auto-Check Updates',
-    set_auto_upd_desc: 'Show changelog modal automatically when a new release is found',
-    btn_save_cfg: 'Save Settings',
-    set_upd_card: 'Version & Updates',
-    btn_check_upd: 'Check Updates',
-    btn_apply_upd: 'Update Now',
-    modal_upd_title: 'New Version Available',
-    modal_upd_later: 'Later',
-    modal_upd_now: 'Update Now',
-    modal_no_notes: 'No release notes provided.',
-    ctoast_title: 'Consolidation Completed',
-  }
-};
 
 function t(key) {
   return (I18N[currentLang] && I18N[currentLang][key]) || I18N.zh[key] || key;
@@ -211,7 +69,7 @@ function applyI18n() {
   const mLabels = document.querySelectorAll('#view-overview .metric-lbl > span:first-child');
   if (mLabels[0]) mLabels[0].textContent = t('m_tracked');
   if (mLabels[1]) mLabels[1].textContent = t('m_bytes');
-  if (mLabels[2]) mLabels[2].textContent = t('m_queue');
+  if (mLabels[2]) mLabels[2].textContent = t('m_prune');
 
   const ovCards = document.querySelectorAll('#view-overview > .card .card-head h2');
   if (ovCards[0]) ovCards[0].textContent = t('heat_title');
@@ -243,7 +101,6 @@ function applyI18n() {
   if (setCards[0]) setCards[0].textContent = t('set_sm_card');
   if (setCards[1]) setCards[1].textContent = t('set_sched_card');
   if (setCards[2]) setCards[2].textContent = t('set_cap_card');
-  if (setCards[3]) setCards[3].textContent = t('set_upd_card');
 
   const setTitles = document.querySelectorAll('#view-settings .setting-title');
   const setDescs = document.querySelectorAll('#view-settings .setting-desc');
@@ -319,98 +176,7 @@ async function runAutoCheckUpdate(forceOpenModal = false) {
   }
 }
 
-const MODEL_FAMILIES = [
-  {
-    id: 'gemini-4-carbon',
-    label: 'Gemini Carbon',
-    efforts: [
-      ['low', 'Low'],
-      ['medium', 'Medium'],
-      ['high', 'High'],
-    ],
-    defaultEffort: 'medium',
-  },
-  {
-    id: 'gemini-4-neon',
-    label: 'Gemini Neon',
-    efforts: [
-      ['low', 'Low'],
-      ['medium', 'Medium'],
-      ['high', 'High'],
-      ['xhigh', 'Extra High'],
-    ],
-    defaultEffort: 'medium',
-  },
-  {
-    id: 'gemini-helium',
-    label: 'Gemini Helium',
-    efforts: [
-      ['low', 'Low'],
-      ['medium', 'Medium'],
-      ['high', 'High'],
-      ['xhigh', 'Extra High'],
-    ],
-    defaultEffort: 'medium',
-  },
-  {
-    id: 'gemini-4-hydrogen',
-    label: 'Gemini Hydrogen',
-    efforts: [
-      ['low', 'Low'],
-      ['medium', 'Medium'],
-      ['high', 'High'],
-      ['xhigh', 'Extra High'],
-    ],
-    defaultEffort: 'medium',
-  },
-];
-
-function getModelFamily(id) {
-  return MODEL_FAMILIES.find((m) => m.id === id) || MODEL_FAMILIES[3];
-}
-
-function parseModelId(raw) {
-  const s = String(raw || '').trim().toLowerCase().replace(/^gemini-4-helium/, 'gemini-helium');
-  for (const fam of MODEL_FAMILIES) {
-    if (s === fam.id) return { family: fam.id, effort: fam.defaultEffort };
-    if (s.startsWith(`${fam.id}-`)) {
-      const eff = s.slice(fam.id.length + 1);
-      const valid = fam.efforts.some(([e]) => e === eff);
-      return { family: fam.id, effort: valid ? eff : fam.defaultEffort };
-    }
-  }
-  return { family: 'gemini-4-hydrogen', effort: 'medium' };
-}
-
-function composeModelId(familyId, effortId) {
-  const fam = getModelFamily(familyId);
-  const eff = fam.efforts.some(([e]) => e === effortId) ? effortId : fam.defaultEffort;
-  return `${fam.id}-${eff}`;
-}
-
-function formatModelLabel(raw) {
-  const s = String(raw || '').trim();
-  if (!s) return '';
-  const { family, effort } = parseModelId(s);
-  const fam = getModelFamily(family);
-  const matchedEff = fam.efforts.find(([e]) => e === effort);
-  const norm = s.toLowerCase().replace(/^gemini-4-helium/, 'gemini-helium');
-  if (norm === fam.id || norm.startsWith(`${fam.id}-`)) {
-    return `${fam.label} (${matchedEff ? matchedEff[1] : effort})`;
-  }
-  return s;
-}
-
 const $ = (id) => document.getElementById(id);
-
-const SCOPE_TONES = ['blue', 'emerald', 'violet', 'amber', 'cyan'];
-
-function getScopeTone(name) {
-  if (name === 'global') return 'violet';
-  let hash = 0;
-  for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
-  return SCOPE_TONES[hash % SCOPE_TONES.length];
-}
 
 function showToast(msg) {
   const el = $('toast');
@@ -419,73 +185,6 @@ function showToast(msg) {
   el.classList.add('show');
   if (toastTimer) clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
-}
-
-function escapeHtml(s) {
-  return String(s || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
-}
-
-function renderMarkdown(md) {
-  const src = String(md || '').trim();
-  if (!src) return '<div class="empty">当前空间暂无内容</div>';
-  const lines = src.split(/\r?\n/);
-  const out = [];
-  let inList = false;
-
-  const fmtInline = (line) =>
-    escapeHtml(line)
-      .replace(/`([^`]+)`/g, '<code>$1</code>')
-      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-
-  for (const raw of lines) {
-    const line = raw.trimEnd();
-    if (!line.trim()) {
-      if (inList) { out.push('</ul>'); inList = false; }
-      continue;
-    }
-    const h3 = line.match(/^###\s+(.+)/);
-    const h2 = line.match(/^##\s+(.+)/);
-    const h1 = line.match(/^#\s+(.+)/);
-    const li = line.match(/^\s*[-*]\s+(.+)/);
-
-    if (h1 || h2 || h3) {
-      if (inList) { out.push('</ul>'); inList = false; }
-      if (h1) out.push(`<h1>${fmtInline(h1[1])}</h1>`);
-      else if (h2) out.push(`<h2>${fmtInline(h2[1])}</h2>`);
-      else out.push(`<h3>${fmtInline(h3[1])}</h3>`);
-    } else if (li) {
-      if (!inList) { out.push('<ul>'); inList = true; }
-      out.push(`<li>${fmtInline(li[1])}</li>`);
-    } else {
-      if (inList) { out.push('</ul>'); inList = false; }
-      out.push(`<p>${fmtInline(line)}</p>`);
-    }
-  }
-  if (inList) out.push('</ul>');
-  return out.join('');
-}
-
-function fmtTime(iso) {
-  if (!iso) return '尚未运行';
-  try {
-    return new Date(iso).toLocaleString('zh-CN', {
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-    });
-  } catch {
-    return iso;
-  }
-}
-
-function fmtBytes(n) {
-  if (n < 1024) return `${n} B`;
-  return `${(n / 1024).toFixed(1)} KB`;
 }
 
 async function callServer(name, args = {}) {
@@ -529,6 +228,32 @@ function toggleDropdown(key, popId, btnId) {
   }
 }
 
+function syncTabIndicator(container, animate = true) {
+  if (!container) return;
+  const selected = container.querySelector('.tab[aria-selected="true"]');
+  if (!selected || !selected.offsetWidth) return;
+  const shouldAnimate = animate && container.hasAttribute('data-tab-indicator');
+  container.toggleAttribute('data-tab-moving', shouldAnimate);
+  container.style.setProperty('--tab-x', `${selected.offsetLeft}px`);
+  container.style.setProperty('--tab-y', `${selected.offsetTop}px`);
+  container.style.setProperty('--tab-w', `${selected.offsetWidth}px`);
+  container.style.setProperty('--tab-h', `${selected.offsetHeight}px`);
+  container.setAttribute('data-tab-indicator', '');
+}
+
+function syncAllTabIndicators(animate = false) {
+  for (const id of ['mainTabs', 'heatmapTabs', 'modeTabs', 'queueSubTabs', 'langTabs']) {
+    syncTabIndicator($(id), animate);
+  }
+}
+
+function triggerViewEnter(el) {
+  if (!el) return;
+  el.classList.remove('view-enter');
+  void el.offsetWidth;
+  el.classList.add('view-enter');
+}
+
 function closeScopeDropdown() {
   closeAllDropdowns();
 }
@@ -545,7 +270,17 @@ function renderScopeSelect() {
     currentScope = scopes[0].name;
   }
 
-  wrap.hidden = currentView === 'overview' || currentView === 'queue' || currentView === 'settings' || scopes.length === 0;
+  const slotMap = {
+    summary: $('scopeSlotSummary'),
+    rollouts: $('scopeSlotRollouts'),
+    notes: $('scopeSlotNotes'),
+  };
+  const targetSlot = slotMap[currentView];
+  if (targetSlot && wrap.parentElement !== targetSlot) {
+    targetSlot.appendChild(wrap);
+  }
+
+  wrap.hidden = !targetSlot || scopes.length === 0;
   if ($('btnDeleteScope')) {
     $('btnDeleteScope').hidden = currentScope === 'global';
   }
@@ -590,19 +325,31 @@ function renderScopeSelect() {
 }
 
 async function switchView(view) {
+  const prevView = currentView;
   currentView = view;
   for (const btn of $('mainTabs').querySelectorAll('.tab')) {
     btn.setAttribute('aria-selected', btn.dataset.view === view ? 'true' : 'false');
   }
-  $('view-overview').hidden = view !== 'overview';
-  if ($('view-queue')) $('view-queue').hidden = view !== 'queue';
-  $('view-summary').hidden = view !== 'summary';
-  $('view-rollouts').hidden = view !== 'rollouts';
-  $('view-notes').hidden = view !== 'notes';
-  $('view-settings').hidden = view !== 'settings';
+  syncTabIndicator($('mainTabs'), prevView !== view);
+
+  const viewMap = {
+    overview: $('view-overview'),
+    queue: $('view-queue'),
+    summary: $('view-summary'),
+    rollouts: $('view-rollouts'),
+    notes: $('view-notes'),
+    settings: $('view-settings'),
+  };
+  for (const [k, el] of Object.entries(viewMap)) {
+    if (!el) continue;
+    const active = k === view;
+    el.hidden = !active;
+    if (active && prevView !== view) triggerViewEnter(el);
+  }
 
   const prevScope = currentScope;
   renderScopeSelect();
+  requestAnimationFrame(() => syncAllTabIndicators(false));
 
   if (view !== 'overview' && view !== 'queue' && view !== 'settings' && currentScope && (currentScope !== prevScope || !scopeDetail || scopeDetail.scope !== currentScope)) {
     selectedRolloutFile = '';
@@ -783,6 +530,14 @@ function renderSettings(data) {
   renderEffortDropdown();
   $('cfgMaxBytes').value = String(cfg.max_inject_bytes || 8900);
   $('cfgGlobalRatio').value = String(cfg.global_ratio || 33);
+  if ($('cfgAutoPrune')) $('cfgAutoPrune').checked = cfg.auto_prune !== false;
+  if ($('cfgRetentionDays')) $('cfgRetentionDays').value = String(cfg.retention_days ?? 7);
+  if ($('cfgMaxRollouts')) $('cfgMaxRollouts').value = String(cfg.max_rollouts_per_scope ?? 20);
+  if ($('cfgPruneStatusPill')) {
+    const on = cfg.auto_prune !== false;
+    $('cfgPruneStatusPill').dataset.tone = on ? 'ok' : 'info';
+    $('cfgPruneStatusPill').textContent = on ? '每日自动清理' : '仅手动清理';
+  }
   updateRatioPreview();
 }
 
@@ -969,6 +724,86 @@ function renderHeatmap() {
   grid.onmouseleave = () => hideHoverTip();
 }
 
+function renderPruneRatio(host, totalRollouts, preview) {
+  if (!host) return;
+  const cleanable = preview?.pruned_rollouts_count || 0;
+  const kept = Math.max(0, totalRollouts - cleanable);
+  const sum = Math.max(kept + cleanable, 1);
+  const keepPct = totalRollouts === 0 ? 100 : Math.round((kept / sum) * 100);
+  const cleanPct = totalRollouts === 0 ? 0 : Math.max(0, 100 - keepPct);
+  host.innerHTML = `
+    <div class="prune-ratio-wrap">
+      <div class="prune-ratio-track">
+        <div class="prune-ratio-keep" style="width:${keepPct}%"></div>
+        ${cleanPct > 0 ? `<div class="prune-ratio-clean" style="width:${cleanPct}%"></div>` : ''}
+      </div>
+      <div class="prune-ratio-legend">
+        <span><i class="kpi-dot" style="background:var(--chart-1);margin:0"></i>保留 ${kept} 篇</span>
+        <span><i class="kpi-dot" style="background:var(--warning);margin:0"></i>可清理 ${cleanable} 篇</span>
+      </div>
+    </div>
+  `;
+}
+
+function openPruneModal() {
+  const backdrop = $('pruneModalBackdrop');
+  if (!backdrop || !overview) return;
+  const p = overview.prune_preview || {
+    retention_days: overview.config?.retention_days ?? 7,
+    max_rollouts_per_scope: overview.config?.max_rollouts_per_scope ?? 20,
+    pruned_rollouts_count: 0,
+    pruned_conversations: 0,
+    pruned_ignored: 0,
+    by_scope: []
+  };
+  const staleCount = (p.pruned_conversations || 0) + (p.pruned_ignored || 0);
+  const totalRollouts = p.pruned_rollouts_count || 0;
+  if ($('prunePolicyPill')) {
+    $('prunePolicyPill').textContent = p.retention_days > 0
+      ? `保留 ${p.retention_days} 天 / 每空间 ${p.max_rollouts_per_scope} 篇`
+      : `每空间上限 ${p.max_rollouts_per_scope} 篇`;
+  }
+
+  let listHtml = '';
+  if (p.by_scope && p.by_scope.length > 0) {
+    listHtml = '<div class="prune-scope-list">' + p.by_scope.map((r) => `
+      <div class="prune-scope-row">
+        <span>${escapeHtml(r.scope === 'global' ? 'Global' : r.scope)}</span>
+        <span class="prune-scope-count">${r.count} 篇</span>
+      </div>
+    `).join('') + '</div>';
+  } else {
+    listHtml = '<div class="prune-note" style="margin-bottom:10px">当前没有超过保留边界的旧 Rollout 文件。</div>';
+  }
+
+  $('pruneModalBody').innerHTML = `
+    <div class="prune-stats-row">
+      <div class="prune-stat-box">
+        <div class="prune-stat-num">${totalRollouts}</div>
+        <div class="prune-stat-lbl">待删除旧 Rollout（篇）</div>
+      </div>
+      <div class="prune-stat-box">
+        <div class="prune-stat-num">${staleCount}</div>
+        <div class="prune-stat-lbl">待清理陈旧状态（条）</div>
+      </div>
+    </div>
+    ${listHtml}
+    <div class="prune-note">当前仍被 memory_summary.md 直接引用的记录会自动豁免，不会产生悬空引用；核心事实已保存在热记忆与 Supermemory 中。</div>
+  `;
+
+  const confirmBtn = $('btnConfirmPrune');
+  if (confirmBtn) {
+    confirmBtn.disabled = totalRollouts === 0 && staleCount === 0;
+    confirmBtn.textContent = totalRollouts === 0 && staleCount === 0 ? '无需清理' : '确认清理';
+  }
+  backdrop.hidden = false;
+}
+
+function closePruneModal() {
+  const backdrop = $('pruneModalBackdrop');
+  if (backdrop) backdrop.hidden = true;
+}
+
 function renderOverview(data) {
   const prevRunAt = lastSeenRunAt;
   if (data.last_successful_run_at) {
@@ -990,13 +825,36 @@ function renderOverview(data) {
   $('mTotalBytes').textContent = fmtBytes(totalBytes);
   $('mTotalBytesSub').innerHTML = `总预算 ${fmtBytes(totalBudget)} · 占用 <strong style="color:${usedPct > 80 ? 'var(--warning)' : 'var(--success)'}">${usedPct}%</strong>`;
 
-  $('mQueue').textContent = String(data.queue_count ?? 0);
-  $('mQueueSub').textContent = `上次整理 ${fmtTime(data.last_successful_run_at)}`;
+  const preview = data.prune_preview || {
+    retention_days: data.config?.retention_days ?? 7,
+    max_rollouts_per_scope: data.config?.max_rollouts_per_scope ?? 20,
+    pruned_rollouts_count: 0,
+    pruned_conversations: 0,
+    pruned_ignored: 0,
+    by_scope: []
+  };
+  const staleStateCount = (preview.pruned_conversations || 0) + (preview.pruned_ignored || 0);
+  const pruneTotal = preview.pruned_rollouts_count || 0;
+  if ($('mPruneCount')) $('mPruneCount').textContent = String(pruneTotal);
+  if ($('mPruneSub')) {
+    const retLabel = preview.retention_days > 0 ? `保留 ${preview.retention_days} 天` : '仅按上限';
+    $('mPruneSub').textContent = pruneTotal > 0 || staleStateCount > 0
+      ? `${retLabel}，含 ${staleStateCount} 条陈旧状态`
+      : `${retLabel}，无需清理`;
+  }
 
   const trend = data.daily_trend || [];
   renderSpark($('sparkTracked'), trend, 'rollouts', (v) => `${v} 条记录`);
   renderSpark($('sparkBytes'), trend, 'bytes', (v) => fmtBytes(v));
-  renderUptimeStrip($('sparkQueue'), trend);
+  renderPruneRatio($('sparkPrune'), totalRollouts, preview);
+
+  const pruneBtn = $('btnOpenPruneModal');
+  const pruneLbl = $('btnOpenPruneLabel');
+  if (pruneBtn && pruneLbl) {
+    const totalCleanable = pruneTotal + staleStateCount;
+    pruneBtn.dataset.hasItems = totalCleanable > 0 ? 'true' : 'false';
+    pruneLbl.textContent = pruneTotal > 0 ? `清理 (${pruneTotal})` : '清理';
+  }
 
   $('modelPill').textContent = formatModelLabel(data.model || 'gemini-4-hydrogen-medium');
 
@@ -1277,7 +1135,7 @@ function renderScope(detail) {
   renderScopeSelect();
 
   // Summary view
-  $('summaryTitle').textContent = `${currentScope === 'global' ? 'Global' : currentScope} · memory_summary.md`;
+  $('summaryTitle').textContent = 'memory_summary.md';
   $('summaryEditor').value = detail.summary || '';
   $('summaryEditor').dataset.budget = String(detail.budget || 6000);
   $('summaryPreview').innerHTML = renderMarkdown(detail.summary);
@@ -1370,6 +1228,7 @@ function bindEvents() {
       for (const b of $('heatmapTabs').querySelectorAll('.tab')) {
         b.setAttribute('aria-selected', b.dataset.hmode === heatmapMode ? 'true' : 'false');
       }
+      syncTabIndicator($('heatmapTabs'), true);
       renderHeatmap();
     };
   }
@@ -1380,10 +1239,12 @@ function bindEvents() {
       for (const b of $('modeTabs').querySelectorAll('.tab')) {
         b.setAttribute('aria-selected', b.dataset.mode === summaryMode ? 'true' : 'false');
       }
+      syncTabIndicator($('modeTabs'), true);
       const isEdit = summaryMode === 'edit';
       $('summaryPreview').hidden = isEdit;
       $('summaryEditor').hidden = !isEdit;
       $('btnSaveSummary').hidden = !isEdit;
+      triggerViewEnter(isEdit ? $('summaryEditor') : $('summaryPreview'));
     };
   }
 
@@ -1445,15 +1306,57 @@ function bindEvents() {
     $('cfgMaxBytes').value = String(Math.min(32000, cur + 500));
     updateRatioPreview();
   };
+  if ($('btnRetDec')) {
+    $('btnRetDec').onclick = () => {
+      const cur = Number($('cfgRetentionDays').value);
+      const base = Number.isFinite(cur) ? cur : 7;
+      $('cfgRetentionDays').value = String(Math.max(0, base - 1));
+    };
+  }
+  if ($('btnRetInc')) {
+    $('btnRetInc').onclick = () => {
+      const cur = Number($('cfgRetentionDays').value);
+      const base = Number.isFinite(cur) ? cur : 7;
+      $('cfgRetentionDays').value = String(Math.min(365, base + 1));
+    };
+  }
+  if ($('btnMaxRolDec')) {
+    $('btnMaxRolDec').onclick = () => {
+      const cur = Number($('cfgMaxRollouts').value);
+      const base = Number.isFinite(cur) ? cur : 20;
+      $('cfgMaxRollouts').value = String(Math.max(5, base - 5));
+    };
+  }
+  if ($('btnMaxRolInc')) {
+    $('btnMaxRolInc').onclick = () => {
+      const cur = Number($('cfgMaxRollouts').value);
+      const base = Number.isFinite(cur) ? cur : 20;
+      $('cfgMaxRollouts').value = String(Math.min(200, base + 5));
+    };
+  }
+  if ($('cfgAutoPrune')) {
+    $('cfgAutoPrune').addEventListener('change', () => {
+      if ($('cfgPruneStatusPill')) {
+        const on = $('cfgAutoPrune').checked;
+        $('cfgPruneStatusPill').dataset.tone = on ? 'ok' : 'info';
+        $('cfgPruneStatusPill').textContent = on ? '每日自动清理' : '仅手动清理';
+      }
+    });
+  }
 
   $('btnSaveConfig').onclick = async () => {
     try {
+      const retRaw = $('cfgRetentionDays') ? Number($('cfgRetentionDays').value) : 7;
+      const maxRolRaw = $('cfgMaxRollouts') ? Number($('cfgMaxRollouts').value) : 20;
       await callServer('memory_save_config', {
         supermemory_enabled: $('cfgSmEnabled').checked,
         schedule_time: cfgTimeValue || '23:30',
         model: cfgModelValue || 'gemini-4-hydrogen-medium',
         max_inject_bytes: Number($('cfgMaxBytes').value) || 8900,
         global_ratio: Number($('cfgGlobalRatio').value) || 33,
+        auto_prune: $('cfgAutoPrune') ? $('cfgAutoPrune').checked : true,
+        retention_days: Number.isFinite(retRaw) ? Math.max(0, Math.min(365, Math.round(retRaw))) : 7,
+        max_rollouts_per_scope: Number.isFinite(maxRolRaw) ? Math.max(5, Math.min(200, Math.round(maxRolRaw))) : 20,
         auto_check_update: $('cfgAutoUpdate') ? $('cfgAutoUpdate').checked : true,
         consolidation_toast: $('cfgConsolidationToast') ? $('cfgConsolidationToast').checked : true,
         language: currentLang
@@ -1469,6 +1372,7 @@ function bindEvents() {
     btn.onclick = () => {
       currentLang = btn.dataset.lang === 'en' ? 'en' : 'zh';
       applyI18n();
+      syncTabIndicator($('langTabs'), true);
       if (overview) renderOverview(overview);
     };
   }
@@ -1508,10 +1412,15 @@ function bindEvents() {
       for (const b of $('queueSubTabs').querySelectorAll('.tab')) {
         b.setAttribute('aria-selected', b.dataset.qtab === queueSubView ? 'true' : 'false');
       }
+      syncTabIndicator($('queueSubTabs'), true);
       if ($('queueTableWrap')) $('queueTableWrap').hidden = queueSubView !== 'pending';
       if ($('ignoredTableWrap')) $('ignoredTableWrap').hidden = queueSubView !== 'ignored';
+      triggerViewEnter(queueSubView === 'pending' ? $('queueTableWrap') : $('ignoredTableWrap'));
     };
   }
+
+  window.addEventListener('resize', () => syncAllTabIndicators(false));
+  requestAnimationFrame(() => syncAllTabIndicators(false));
 
   const addIgnoredScope = async () => {
     const input = $('ignoredScopeInput');
@@ -1587,6 +1496,34 @@ function bindEvents() {
   }
   if ($('btnCloseDelScopeModal')) $('btnCloseDelScopeModal').onclick = closeDelScopeModal;
   if ($('btnCancelDelScope')) $('btnCancelDelScope').onclick = closeDelScopeModal;
+  if ($('pruneMetricCard')) $('pruneMetricCard').onclick = openPruneModal;
+  if ($('btnOpenPruneModal')) $('btnOpenPruneModal').onclick = openPruneModal;
+  if ($('btnClosePruneModal')) $('btnClosePruneModal').onclick = closePruneModal;
+  if ($('btnCancelPrune')) $('btnCancelPrune').onclick = closePruneModal;
+  if ($('pruneModalBackdrop')) {
+    $('pruneModalBackdrop').onclick = (e) => {
+      if (e.target === $('pruneModalBackdrop')) closePruneModal();
+    };
+  }
+  if ($('btnConfirmPrune')) {
+    $('btnConfirmPrune').onclick = async () => {
+      const btn = $('btnConfirmPrune');
+      btn.disabled = true;
+      btn.textContent = '清理中...';
+      try {
+        const res = await callServer('memory_prune', { dry_run: false });
+        closePruneModal();
+        const stale = (res?.pruned_conversations || 0) + (res?.pruned_ignored || 0);
+        showToast(`已清理 ${res?.pruned_rollouts_count || 0} 篇旧记录，${stale} 条陈旧状态`);
+        await refreshAll();
+      } catch (err) {
+        showToast('清理失败：' + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '确认清理';
+      }
+    };
+  }
   if ($('deleteScopeModalBackdrop')) {
     $('deleteScopeModalBackdrop').onclick = (e) => {
       if (e.target === $('deleteScopeModalBackdrop')) closeDelScopeModal();

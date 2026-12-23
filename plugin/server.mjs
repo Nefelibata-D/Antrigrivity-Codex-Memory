@@ -29,6 +29,7 @@ const LOCK_FILE = path.join(MEMORIES_DIR, 'consolidation.lock');
 const CONFIG_FILE = path.join(MEMORIES_DIR, 'config.json');
 const STAGING_DIR = path.join(MEMORIES_DIR, 'staging');
 const BRAIN_DIR = path.join(HOME, '.gemini', 'antigravity', 'brain');
+const ENGINE_SCRIPT = path.join(CONFIG_DIR, 'scripts', 'memory-engine.mjs');
 const SUMMARIES_DB = path.join(HOME, '.gemini', 'antigravity', 'conversation_summaries.db');
 const MCP_CONFIG_FILE = path.join(CONFIG_DIR, 'mcp_config.json');
 const MCP_SCHEMAS_DIR = path.join(HOME, '.gemini', 'antigravity', 'mcp', 'supermemory');
@@ -41,6 +42,9 @@ const DEFAULT_CONFIG = {
   model: 'gemini-4-hydrogen-medium',
   max_inject_bytes: 8900,
   global_ratio: 33,
+  auto_prune: true,
+  retention_days: 7,
+  max_rollouts_per_scope: 20,
   auto_check_update: true,
   consolidation_toast: true,
   language: 'zh',
@@ -58,6 +62,13 @@ function loadConfig() {
     : DEFAULT_CONFIG.global_ratio;
   const global_budget = Math.round(max_inject_bytes * (global_ratio / 100));
   const project_budget = Math.max(1000, max_inject_bytes - global_budget);
+  const auto_prune = typeof raw.auto_prune === 'boolean' ? raw.auto_prune : DEFAULT_CONFIG.auto_prune;
+  const retention_days = raw.retention_days !== undefined && Number.isFinite(Number(raw.retention_days))
+    ? Math.max(0, Math.min(365, Math.round(Number(raw.retention_days))))
+    : DEFAULT_CONFIG.retention_days;
+  const max_rollouts_per_scope = raw.max_rollouts_per_scope !== undefined && Number.isFinite(Number(raw.max_rollouts_per_scope))
+    ? Math.max(5, Math.min(200, Math.round(Number(raw.max_rollouts_per_scope))))
+    : DEFAULT_CONFIG.max_rollouts_per_scope;
   const language = raw.language === 'en' ? 'en' : 'zh';
   return {
     supermemory_enabled: typeof raw.supermemory_enabled === 'boolean' ? raw.supermemory_enabled : DEFAULT_CONFIG.supermemory_enabled,
@@ -67,6 +78,9 @@ function loadConfig() {
     global_ratio,
     global_budget,
     project_budget,
+    auto_prune,
+    retention_days,
+    max_rollouts_per_scope,
     auto_check_update: typeof raw.auto_check_update === 'boolean' ? raw.auto_check_update : DEFAULT_CONFIG.auto_check_update,
     consolidation_toast: typeof raw.consolidation_toast === 'boolean' ? raw.consolidation_toast : DEFAULT_CONFIG.consolidation_toast,
     language,
@@ -91,6 +105,13 @@ function saveConfig(patch = {}) {
     global_ratio: Number.isFinite(Number(patch.global_ratio))
       ? Math.max(10, Math.min(80, Math.round(Number(patch.global_ratio))))
       : cur.global_ratio,
+    auto_prune: typeof patch.auto_prune === 'boolean' ? patch.auto_prune : cur.auto_prune,
+    retention_days: patch.retention_days !== undefined && Number.isFinite(Number(patch.retention_days))
+      ? Math.max(0, Math.min(365, Math.round(Number(patch.retention_days))))
+      : cur.retention_days,
+    max_rollouts_per_scope: patch.max_rollouts_per_scope !== undefined && Number.isFinite(Number(patch.max_rollouts_per_scope))
+      ? Math.max(5, Math.min(200, Math.round(Number(patch.max_rollouts_per_scope))))
+      : cur.max_rollouts_per_scope,
     auto_check_update: typeof patch.auto_check_update === 'boolean' ? patch.auto_check_update : cur.auto_check_update,
     consolidation_toast: typeof patch.consolidation_toast === 'boolean' ? patch.consolidation_toast : cur.consolidation_toast,
     language: patch.language === 'en' || patch.language === 'zh' ? patch.language : cur.language,
@@ -322,6 +343,50 @@ function resolveConversationTitle(item, dbMetaMap, lsTitleMap) {
   return id;
 }
 
+function runPruneEngine({ dryRun = true } = {}) {
+  const empty = {
+    dry_run: dryRun,
+    retention_days: loadConfig().retention_days,
+    max_rollouts_per_scope: loadConfig().max_rollouts_per_scope,
+    pruned_rollouts_count: 0,
+    pruned_conversations: 0,
+    pruned_ignored: 0,
+    by_scope: []
+  };
+  if (!fs.existsSync(ENGINE_SCRIPT)) return empty;
+  try {
+    const args = [ENGINE_SCRIPT, 'prune'];
+    if (dryRun) args.push('--dry-run');
+    const raw = execFileSync(process.execPath, args, {
+      encoding: 'utf8',
+      windowsHide: true,
+      timeout: 8000
+    });
+    const parsed = JSON.parse(raw);
+    const scopeMap = new Map();
+    for (const item of parsed.pruned_rollouts || []) {
+      const s = item.scope || 'global';
+      const cur = scopeMap.get(s) || { scope: s, count: 0, expired: 0, over_cap: 0 };
+      cur.count += 1;
+      if (String(item.reason || '').startsWith('over_cap')) cur.over_cap += 1;
+      else cur.expired += 1;
+      scopeMap.set(s, cur);
+    }
+    const by_scope = [...scopeMap.values()].sort((a, b) => b.count - a.count);
+    return {
+      dry_run: Boolean(parsed.dry_run),
+      retention_days: Number(parsed.retention_days ?? empty.retention_days),
+      max_rollouts_per_scope: Number(parsed.max_rollouts_per_scope ?? empty.max_rollouts_per_scope),
+      pruned_rollouts_count: Number(parsed.pruned_rollouts_count || 0),
+      pruned_conversations: Number(parsed.pruned_conversations || 0),
+      pruned_ignored: Number(parsed.pruned_ignored || 0),
+      by_scope
+    };
+  } catch {
+    return empty;
+  }
+}
+
 function getLockStatus() {
   const lock = readJsonSafe(LOCK_FILE, null);
   if (!lock || !lock.started_at) return { active: false, stale: false, lock: null };
@@ -469,7 +534,8 @@ async function getOverview() {
     supermemory_mcp: detectSupermemoryMcp(),
     scopes,
     daily_trend,
-    activity_by_date: activityByDate
+    activity_by_date: activityByDate,
+    prune_preview: runPruneEngine({ dryRun: true })
   };
 }
 
@@ -617,6 +683,16 @@ const TOOLS = [
     _meta: APP_ONLY_META
   },
   {
+    name: 'memory_prune',
+    title: 'Prune Expired Rollouts',
+    description: 'App-only: preview or execute retention pruning for expired/excess rollouts and stale state entries.',
+    inputSchema: {
+      type: 'object',
+      properties: { dry_run: { type: 'boolean' } }
+    },
+    _meta: APP_ONLY_META
+  },
+  {
     name: 'memory_unlock',
     title: 'Release Consolidation Lock',
     description: 'App-only: remove consolidation.lock.',
@@ -635,6 +711,9 @@ const TOOLS = [
         model: { type: 'string' },
         max_inject_bytes: { type: 'number' },
         global_ratio: { type: 'number' },
+        auto_prune: { type: 'boolean' },
+        retention_days: { type: 'number' },
+        max_rollouts_per_scope: { type: 'number' },
         auto_check_update: { type: 'boolean' },
         consolidation_toast: { type: 'boolean' },
         language: { type: 'string' },
@@ -927,6 +1006,10 @@ async function callTool(name, args = {}) {
         if (sChanged) writeJsonAtomic(STATE_FILE, state);
       }
       return { content: [{ type: 'text', text: 'deleted' }], structuredContent: { ok: true, deleted_scope: scope } };
+    }
+    case 'memory_prune': {
+      const res = runPruneEngine({ dryRun: Boolean(args.dry_run) });
+      return { content: [{ type: 'text', text: res.dry_run ? 'previewed' : 'pruned' }], structuredContent: { ok: true, ...res } };
     }
     case 'memory_unlock': {
       if (fs.existsSync(LOCK_FILE)) fs.unlinkSync(LOCK_FILE);
