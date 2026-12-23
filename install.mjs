@@ -62,6 +62,15 @@ function ensureDir(dir) {
   fs.mkdirSync(dir, { recursive: true });
 }
 
+function resolveHookNodeBin() {
+  if (process.platform === 'win32') return 'node';
+  const exe = process.execPath || '';
+  if (/\.(nvm|fnm|volta|asdf|nodenv)|homebrew/i.test(exe)) {
+    return formatCmdPath(exe);
+  }
+  return 'node';
+}
+
 function mergeHooks(overwriteHook) {
   let hooks = {};
   if (fs.existsSync(HOOKS_FILE)) {
@@ -82,18 +91,19 @@ function mergeHooks(overwriteHook) {
   }
 
   delete hooks['codex-supermemory-hooks'];
+  const nodeBin = resolveHookNodeBin();
   hooks['antigravity-memory-hooks'] = {
     SessionStart: [
       {
         type: 'command',
-        command: `node "${SCRIPT_DST}" session-start`,
+        command: `${nodeBin} "${SCRIPT_DST}" session-start`,
         timeout: 10,
       },
     ],
     Stop: [
       {
         type: 'command',
-        command: `node "${SCRIPT_DST}" enqueue`,
+        command: `${nodeBin} "${SCRIPT_DST}" enqueue`,
         timeout: 5,
       },
     ],
@@ -187,6 +197,9 @@ async function main() {
         fs.writeFileSync(dst, rendered, 'utf8');
       } else {
         fs.copyFileSync(src, dst);
+        if (process.platform !== 'win32' && (rel === 'scripts/memory-engine.mjs' || rel === 'plugin/server.mjs')) {
+          try { fs.chmodSync(dst, 0o755); } catch { /* ignore */ }
+        }
       }
       log(`${exists ? '已更新' : '已新增'}: ${dst}`);
     }
@@ -262,7 +275,12 @@ async function main() {
     const hasNodeModules = fs.existsSync(path.join(PLUGIN_DST, 'node_modules'));
     if (!SKIP_NPM && !hasNodeModules) {
       log('正在安装插件依赖 (npm install)...');
-      execSync('npm install', { cwd: PLUGIN_DST, stdio: 'inherit' });
+      try {
+        execSync('npm install', { cwd: PLUGIN_DST, stdio: 'inherit' });
+      } catch (err) {
+        log(`npm install 失败。如因网络受限，可进入 ${PLUGIN_DST} 手动执行 npm install --registry=https://registry.npmmirror.com 后再运行 node install.mjs --skip-npm`);
+        throw err;
+      }
     } else if (hasNodeModules) {
       log('检测到插件 node_modules 已存在，跳过 npm install。');
     }

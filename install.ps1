@@ -22,9 +22,16 @@ try {
   $srcDir = Join-Path $tmpDir "src"
   New-Item -ItemType Directory -Force -Path $srcDir | Out-Null
 
-  $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/latest" -Headers @{ "User-Agent" = "antigrivity-memory-installer" }
-  $tarUrl = $release.tarball_url
-  Write-Host "[antigrivity-memory] Latest version: $($release.tag_name)"
+  $tarUrl = "https://api.github.com/repos/$repo/tarball/main"
+  try {
+    $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/latest" -Headers @{ "User-Agent" = "antigrivity-memory-installer" }
+    if ($release.tarball_url) {
+      $tarUrl = $release.tarball_url
+      Write-Host "[antigrivity-memory] Latest version: $($release.tag_name)"
+    }
+  } catch {
+    Write-Host "[antigrivity-memory] GitHub Releases API unavailable or rate-limited; falling back to main branch."
+  }
   Invoke-WebRequest -Uri $tarUrl -OutFile $tarPath -Headers @{ "User-Agent" = "antigrivity-memory-installer" }
 
   tar -xzf $tarPath -C $srcDir --strip-components=1
