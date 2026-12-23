@@ -28,6 +28,7 @@ node {{SCRIPT_CMD_PATH}} scan --acquire-lock --idle-seconds=120 --limit=8
 *(For an explicit manual test run on recent conversations, `--idle-seconds=0` may be used.)*
 
 Inspect the returned JSON:
+- `config`: active runtime settings `{ supermemory_enabled, max_inject_bytes, global_ratio, global_budget, project_budget }`. Always respect `config.supermemory_enabled` and these exact byte budgets instead of hardcoded limits.
 - `tasks`: list of conversations with new lines (`delta_text`), optional `existing_summary_path` and `existing_summary_content`, `namespace`, `date`, `from_line`, `to_line`, `mtime_ms`, and `target_rollout_dir`.
 - `has_more` / `remaining_candidates`: whether additional pending conversations remain in the queue beyond `--limit=8`.
 - `ad_hoc_notes`: explicit user remember/forget/correction notes under `global/ad_hoc_notes/` or `projects/<ns>/ad_hoc_notes/`.
@@ -69,7 +70,7 @@ Process each item in `tasks` **one by one** (so watermarks advance atomically an
      - updated: <YYYY-MM-DD>
      ```
 
-3. **Dual-Write Incremental Facts to Supermemory**:
+3. **Dual-Write Incremental Facts to Supermemory** *(skip completely if `config.supermemory_enabled` is `false`)*:
    - Distill **only the newly extracted durable facts** from this delta (preferences explicitly stated by user, durable project/architecture decisions, non-obvious root causes/fixes, domain rules) into 1–3 concise, self-contained factual entries.
    - Call `supermemory` → `add_memory` (remember: reuse `conversation_id` returned from the first `supermemory` call in this session; never issue parallel Supermemory calls before obtaining it):
      - **Project facts**: pass `namespace: "<namespace>"` (skip if `namespace` is `"global"`).
@@ -99,11 +100,12 @@ If **no** rollout summaries were written/updated and **no** `ad_hoc_notes` exist
 Otherwise, update only the affected summary files:
 
 ### 0. Bidirectional Supermemory Sync (Backflow + Prune)
+*(Skip this section completely if `config.supermemory_enabled` is `false`.)*
 Because Supermemory extracts and synthesizes facts asynchronously (so facts just added in Step 2 may not be indexed yet), call `supermemory` → `get_profile` (reusing the session's `conversation_id`) once for each affected project `<namespace>`—and for the default global space (omit `namespace`) **only when Global review is triggered in Section A**.
 - **Cloud → Local (Backflow)**: Compare the returned cloud Stable/Recent Context against the local `memory_summary.md`. Absorb genuinely useful, well-supported long-term preferences or cross-session patterns that are missing locally—while still obeying anti-overgeneralization and never restoring claims that local `ad_hoc_notes` or newer rollouts explicitly corrected or deleted.
 - **Local → Cloud (Prune & Supersede)**: Whenever a local `ad_hoc_note`, newer rollout, or global-hygiene audit removes or supersedes a stale/outdated fact that still shows up in `get_profile`, find its memory ID with `supermemory` → `search_memory` and remove it via `supermemory` → `forget_memory` so future backflow runs do not resurrect it.
 
-### A. Global Summary (`{{MEMORIES_DIR}}/global/memory_summary.md`, **strictly ≤ 3,000 UTF-8 bytes**)
+### A. Global Summary (`{{MEMORIES_DIR}}/global/memory_summary.md`, **strictly ≤ `config.global_budget` UTF-8 bytes**, default 3,000)
 **Event-driven & periodic only (do NOT rewrite on every run)**:
 - **When to run**: Run a Global review **only** if `global_review.should_review` is `true` (global `ad_hoc_notes`, a `global`-namespace rollout, ≥ 7 days since last global audit with new activity, or ≥ 12 new rollouts accumulated) **OR** Phase 1 explicitly flagged a new global/cross-project signal. Otherwise, **skip Global completely**.
 - **How to analyze**: Read `global/memory_summary.md`, `global/ad_hoc_notes/`, Supermemory default-space `get_profile`, and recent project summaries/rollouts to synthesize **concrete, reusable cross-project truths**—not abstract slogans:
@@ -124,7 +126,7 @@ Because Supermemory extracts and synthesizes facts asynchronously (so facts just
 - (Actionable cross-project workflows, environment constraints, and recurring pitfalls)
 ```
 
-### B. Project Summary (`{{MEMORIES_DIR}}/projects/<namespace>/memory_summary.md`, **strictly ≤ 6,000 UTF-8 bytes**)
+### B. Project Summary (`{{MEMORIES_DIR}}/projects/<namespace>/memory_summary.md`, **strictly ≤ `config.project_budget` UTF-8 bytes**, default 6,000)
 For each affected `<namespace>`, read its existing `memory_summary.md` (if any), its updated `rollout_summaries/`, and its `ad_hoc_notes/`, then write/update `memory_summary.md` in this exact format:
 ```markdown
 ## Project Context
@@ -139,14 +141,21 @@ For each affected `<namespace>`, read its existing `memory_summary.md` (if any),
 - <concise topic keywords & summary> (<exact_filename.md>; searchable in Supermemory)
 ```
 - Apply any `ad_hoc_notes` (additions, deletions, or corrections); never restore corrected or deleted claims.
-- Keep recent, consequential work richer and move older entries to `### Older Memory Topics` (marking them as searchable in Supermemory so future sessions know long-tail history exists there) so the file stays comfortably under 6,000 UTF-8 bytes.
+- Never guess, reconstruct, or fabricate a `rollout_summaries/<filename.md>` pointer—only cite exact filenames that exist on disk.
+- Keep recent, consequential work richer and move older entries to `### Older Memory Topics` (marking them as searchable in Supermemory when `config.supermemory_enabled` is `true`) so the file stays comfortably under `config.project_budget` UTF-8 bytes.
 - After applying `ad_hoc_notes`, delete the processed note files so they are not re-applied.
 
 ---
 
-## Step 4: Finish Run & Release Lock
+## Step 4: Validate Artifacts, Finish Run & Release Lock
 
-Always finish by running (include `--global-audited` if Section A Global review ran this session):
+Before finishing, run the local artifact validator (adapted from Codex v2 `validate_consolidation_artifacts`) to verify byte budgets, required headings, and that no dangling `rollout_summaries/*.md` references exist:
+```bash
+node {{SCRIPT_CMD_PATH}} validate
+```
+If `ok` is `false`, fix every reported issue in the affected `memory_summary.md` (trim over-budget sections, restore missing headings, or remove dangling file references) and re-run `validate` until `ok` is `true`.
+
+Always finish by running (include `--global-audited` if Section A Global review ran this session; `finish-run` also automatically runs retention pruning per `config.retention_days` and `config.max_rollouts_per_scope`):
 ```bash
 node {{SCRIPT_CMD_PATH}} finish-run
 ```
