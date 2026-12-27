@@ -25,6 +25,7 @@ const GLOBAL_DIR = path.join(MEMORIES_DIR, 'global');
 const PROJECTS_DIR = path.join(MEMORIES_DIR, 'projects');
 const STATE_FILE = path.join(MEMORIES_DIR, 'state.json');
 const QUEUE_FILE = path.join(MEMORIES_DIR, 'queue.json');
+const RECALL_CACHE_FILE = path.join(MEMORIES_DIR, 'recall_cache.json');
 const LOCK_FILE = path.join(MEMORIES_DIR, 'consolidation.lock');
 const CONFIG_FILE = path.join(MEMORIES_DIR, 'config.json');
 const STAGING_DIR = path.join(MEMORIES_DIR, 'staging');
@@ -395,6 +396,210 @@ function getLockStatus() {
   return { active, stale: !active, lock };
 }
 
+function unwrapToolArg(val) {
+  if (typeof val !== 'string') return val ?? '';
+  try {
+    return JSON.parse(val);
+  } catch {
+    return val;
+  }
+}
+
+function parseTranscriptRecall(tPath, stat) {
+  const rec = {
+    mtime_ms: stat.mtimeMs,
+    size: stat.size,
+    is_consolidation: false,
+    is_subagent: false,
+    injected: false,
+    rollout_read: 0,
+    sm_search: 0,
+    sm_profile: 0,
+    sm_add: 0,
+    sm_forget: 0
+  };
+  let text = '';
+  try {
+    text = fs.readFileSync(tPath, 'utf8');
+  } catch {
+    rec.is_subagent = true;
+    return rec;
+  }
+
+  let hasUserInput = false;
+  const lines = text.split(/\r?\n/);
+
+  for (const raw of lines) {
+    if (!raw.trim()) continue;
+    let obj;
+    try {
+      obj = JSON.parse(raw);
+    } catch {
+      continue;
+    }
+
+    if (obj.type === 'USER_INPUT' && typeof obj.content === 'string') {
+      if (!hasUserInput) {
+        hasUserInput = true;
+        if (obj.content.includes(CONSOLIDATION_MARKER)) {
+          rec.is_consolidation = true;
+        }
+      }
+      continue;
+    }
+
+    if (obj.type === 'SYSTEM_MESSAGE' && typeof obj.content === 'string') {
+      if (obj.content.includes('========= MEMORY_SUMMARY BEGINS =========')) {
+        rec.injected = true;
+      }
+      continue;
+    }
+
+    if (obj.type === 'PLANNER_RESPONSE' && Array.isArray(obj.tool_calls)) {
+      for (const tc of obj.tool_calls) {
+        const name = tc?.name || '';
+        const args = tc?.args || {};
+        if (name === 'read_file') {
+          const rawPath = String(unwrapToolArg(args.Path ?? args.path ?? '')).replace(/\\/g, '/');
+          if (/\/memories\/(?:projects\/[^/]+\/)?rollout_summaries\/[^/]+\.md$/i.test(rawPath)) {
+            rec.rollout_read += 1;
+          }
+          continue;
+        }
+        let smTool = '';
+        if (name === 'call_mcp_tool') {
+          const srv = String(unwrapToolArg(args.ServerName ?? ''));
+          if (srv === 'supermemory') smTool = String(unwrapToolArg(args.ToolName ?? ''));
+        } else if (name.startsWith('mcp_supermemory_')) {
+          smTool = name.slice('mcp_supermemory_'.length);
+        }
+        if (smTool === 'search_memory') rec.sm_search += 1;
+        else if (smTool === 'get_profile') rec.sm_profile += 1;
+        else if (smTool === 'add_memory') rec.sm_add += 1;
+        else if (smTool === 'forget_memory') rec.sm_forget += 1;
+      }
+    }
+  }
+
+  if (!hasUserInput) {
+    rec.is_subagent = true;
+  }
+  return rec;
+}
+
+function computeRecallStats() {
+  const emptyWindow = () => ({
+    total_sessions: 0,
+    injected_sessions: 0,
+    injection_rate: 0,
+    active_recall_sessions: 0,
+    active_recall_rate: 0,
+    rollout_read_sessions: 0,
+    rollout_read_calls: 0,
+    sm_search_sessions: 0,
+    sm_search_calls: 0,
+    sm_profile_sessions: 0,
+    sm_write_sessions: 0,
+    sm_write_calls: 0
+  });
+  const result = {
+    windows: { '14d': emptyWindow(), '30d': emptyWindow(), all: emptyWindow() }
+  };
+  if (!fs.existsSync(BRAIN_DIR)) return result;
+
+  const rawCache = readJsonSafe(RECALL_CACHE_FILE, { version: 2, entries: {} });
+  const cacheEntries = rawCache && rawCache.version === 2 && rawCache.entries && typeof rawCache.entries === 'object'
+    ? { ...rawCache.entries }
+    : {};
+  let cacheDirty = false;
+  const liveIds = new Set();
+  const records = [];
+
+  let dirs = [];
+  try {
+    dirs = fs.readdirSync(BRAIN_DIR, { withFileTypes: true }).filter((e) => e.isDirectory());
+  } catch {
+    return result;
+  }
+
+  for (const ent of dirs) {
+    const id = ent.name;
+    const tPath = path.join(BRAIN_DIR, id, '.system_generated', 'logs', 'transcript.jsonl');
+    let stat;
+    try {
+      stat = fs.statSync(tPath);
+      if (!stat.isFile() || stat.size === 0) continue;
+    } catch {
+      continue;
+    }
+    liveIds.add(id);
+    let rec = cacheEntries[id];
+    if (!rec || rec.mtime_ms !== stat.mtimeMs || rec.size !== stat.size) {
+      rec = parseTranscriptRecall(tPath, stat);
+      cacheEntries[id] = rec;
+      cacheDirty = true;
+    }
+    if (rec.is_consolidation || rec.is_subagent) continue;
+    records.push(rec);
+  }
+
+  for (const cachedId of Object.keys(cacheEntries)) {
+    if (!liveIds.has(cachedId)) {
+      delete cacheEntries[cachedId];
+      cacheDirty = true;
+    }
+  }
+  if (cacheDirty) {
+    try {
+      writeJsonAtomic(RECALL_CACHE_FILE, { version: 2, entries: cacheEntries });
+    } catch {
+      // ignore cache write failure
+    }
+  }
+
+  const now = Date.now();
+  const cut14 = now - 14 * 24 * 60 * 60 * 1000;
+  const cut30 = now - 30 * 24 * 60 * 60 * 1000;
+
+  for (const r of records) {
+    const ts = r.mtime_ms || 0;
+    const isActiveRecall = r.rollout_read > 0 || r.sm_search > 0 || r.sm_profile > 0;
+    const isWrite = r.sm_add > 0 || r.sm_forget > 0;
+    const targets = ['all'];
+    if (ts >= cut30) targets.push('30d');
+    if (ts >= cut14) targets.push('14d');
+
+    for (const key of targets) {
+      const w = result.windows[key];
+      w.total_sessions += 1;
+      if (r.injected) w.injected_sessions += 1;
+      if (isActiveRecall) w.active_recall_sessions += 1;
+      if (r.rollout_read > 0) {
+        w.rollout_read_sessions += 1;
+        w.rollout_read_calls += r.rollout_read;
+      }
+      if (r.sm_search > 0) {
+        w.sm_search_sessions += 1;
+        w.sm_search_calls += r.sm_search;
+      }
+      if (r.sm_profile > 0) {
+        w.sm_profile_sessions += 1;
+      }
+      if (isWrite) {
+        w.sm_write_sessions += 1;
+        w.sm_write_calls += r.sm_add + r.sm_forget;
+      }
+    }
+  }
+
+  for (const w of Object.values(result.windows)) {
+    w.injection_rate = w.total_sessions > 0 ? Math.round((w.injected_sessions / w.total_sessions) * 1000) / 10 : 0;
+    w.active_recall_rate = w.total_sessions > 0 ? Math.round((w.active_recall_sessions / w.total_sessions) * 1000) / 10 : 0;
+  }
+
+  return result;
+}
+
 async function getOverview() {
   ensureDir(GLOBAL_DIR);
   ensureDir(PROJECTS_DIR);
@@ -521,6 +726,8 @@ async function getOverview() {
     }))
     .sort((a, b) => Date.parse(b.ignored_at || 0) - Date.parse(a.ignored_at || 0));
 
+  const recall_stats = computeRecallStats();
+
   return {
     last_successful_run_at: state.last_successful_run_at || null,
     tracked_conversations: Object.keys(state.conversations || {}).length,
@@ -535,7 +742,8 @@ async function getOverview() {
     scopes,
     daily_trend,
     activity_by_date: activityByDate,
-    prune_preview: runPruneEngine({ dryRun: true })
+    prune_preview: runPruneEngine({ dryRun: true }),
+    recall_stats
   };
 }
 
@@ -788,15 +996,210 @@ function compareSemver(a, b) {
   return 0;
 }
 
-async function fetchJson(url) {
-  const res = await fetch(url, {
-    headers: {
-      'User-Agent': 'antigrivity-memory-updater',
-      'Accept': 'application/vnd.github+json'
+let _proxyCache = { checkedAt: 0, value: '' };
+
+function normalizeProxyUrl(raw) {
+  let s = String(raw || '').trim();
+  if (!s) return '';
+  // Handle Windows multi-protocol ProxyServer like "http=127.0.0.1:7890;https=127.0.0.1:7890"
+  if (s.includes('=')) {
+    const map = {};
+    for (const part of s.split(';')) {
+      const idx = part.indexOf('=');
+      if (idx > 0) {
+        map[part.slice(0, idx).trim().toLowerCase()] = part.slice(idx + 1).trim();
+      }
     }
+    if (map.https) s = map.https;
+    else if (map.http) s = map.http;
+    else if (map.socks) s = `socks5h://${map.socks.replace(/^socks5?h?:\/\//i, '')}`;
+    else s = Object.values(map)[0] || '';
+  }
+  if (!s) return '';
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) {
+    s = `http://${s}`;
+  }
+  return s;
+}
+
+function detectSystemProxy() {
+  const envProxy =
+    process.env.HTTPS_PROXY ||
+    process.env.https_proxy ||
+    process.env.ALL_PROXY ||
+    process.env.all_proxy ||
+    process.env.HTTP_PROXY ||
+    process.env.http_proxy ||
+    '';
+  if (envProxy.trim()) return normalizeProxyUrl(envProxy);
+
+  const now = Date.now();
+  if (now - _proxyCache.checkedAt < 30000) return _proxyCache.value;
+
+  let detected = '';
+  try {
+    if (process.platform === 'win32') {
+      const out = execFileSync(
+        'reg',
+        ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings'],
+        { encoding: 'utf8', timeout: 3000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }
+      );
+      const enableMatch = out.match(/ProxyEnable\s+REG_DWORD\s+0x([0-9a-fA-F]+)/i);
+      const serverMatch = out.match(/ProxyServer\s+REG_SZ\s+([^\r\n]+)/i);
+      if (enableMatch && parseInt(enableMatch[1], 16) === 1 && serverMatch && serverMatch[1]) {
+        detected = normalizeProxyUrl(serverMatch[1]);
+      }
+    } else if (process.platform === 'darwin') {
+      const out = execFileSync('scutil', ['--proxy'], {
+        encoding: 'utf8',
+        timeout: 3000,
+        stdio: ['ignore', 'pipe', 'ignore']
+      });
+      const httpsOn = /HTTPSEnable\s*:\s*1/.test(out);
+      const host = out.match(/HTTPSProxy\s*:\s*(\S+)/)?.[1];
+      const port = out.match(/HTTPSPort\s*:\s*(\d+)/)?.[1];
+      if (httpsOn && host && port) {
+        detected = `http://${host}:${port}`;
+      } else {
+        const socksOn = /SOCKSEnable\s*:\s*1/.test(out);
+        const sHost = out.match(/SOCKSProxy\s*:\s*(\S+)/)?.[1];
+        const sPort = out.match(/SOCKSPort\s*:\s*(\d+)/)?.[1];
+        if (socksOn && sHost && sPort) detected = `socks5h://${sHost}:${sPort}`;
+      }
+    }
+  } catch {
+    // ignore registry/scutil errors
+  }
+
+  _proxyCache = { checkedAt: now, value: detected };
+  return detected;
+}
+
+function formatFetchError(err) {
+  const msg = err?.message || String(err);
+  const causeCode = err?.cause?.code;
+  const causeMsg = err?.cause?.message;
+  if (causeCode && !msg.includes(causeCode)) return `${msg} (${causeCode})`;
+  if (causeMsg && causeMsg !== msg && !msg.includes(causeMsg)) return `${msg} (${causeMsg})`;
+  return msg;
+}
+
+function curlFetchText(url, headers, proxyUrl) {
+  const curlBin = process.platform === 'win32' ? 'curl.exe' : 'curl';
+  const args = ['-sS', '-L', '--connect-timeout', '10', '--max-time', '20', '-w', '\n%{http_code}'];
+  if (proxyUrl) args.push('-x', proxyUrl);
+  for (const [k, v] of Object.entries(headers || {})) {
+    args.push('-H', `${k}: ${v}`);
+  }
+  args.push(url);
+  const out = execFileSync(curlBin, args, {
+    encoding: 'utf8',
+    timeout: 25000,
+    windowsHide: true,
+    maxBuffer: 4 * 1024 * 1024,
+    stdio: ['ignore', 'pipe', 'pipe']
   });
-  if (!res.ok) throw new Error(`GitHub API HTTP ${res.status}`);
-  return res.json();
+  const lastNl = out.lastIndexOf('\n');
+  const body = lastNl === -1 ? out : out.slice(0, lastNl);
+  const status = parseInt((lastNl === -1 ? '' : out.slice(lastNl + 1)).trim(), 10) || 0;
+  if (status < 200 || status >= 300) {
+    throw new Error(`GitHub API HTTP ${status || 'ERR'}`);
+  }
+  return body;
+}
+
+function curlDownloadFile(url, destPath, headers, proxyUrl) {
+  const curlBin = process.platform === 'win32' ? 'curl.exe' : 'curl';
+  const args = ['-fsSL', '--connect-timeout', '15', '--max-time', '120', '-o', destPath];
+  if (proxyUrl) args.push('-x', proxyUrl);
+  for (const [k, v] of Object.entries(headers || {})) {
+    args.push('-H', `${k}: ${v}`);
+  }
+  args.push(url);
+  execFileSync(curlBin, args, {
+    timeout: 125000,
+    windowsHide: true,
+    stdio: ['ignore', 'ignore', 'pipe']
+  });
+}
+
+async function fetchJson(url) {
+  const headers = {
+    'User-Agent': 'antigrivity-memory-updater',
+    'Accept': 'application/vnd.github+json'
+  };
+  const sysProxy = detectSystemProxy();
+  const nodeHasEnvProxy =
+    process.env.NODE_USE_ENV_PROXY === '1' &&
+    Boolean(process.env.HTTPS_PROXY || process.env.https_proxy || process.env.HTTP_PROXY || process.env.http_proxy);
+
+  const tryNativeFetch = async () => {
+    const res = await fetch(url, { headers, signal: AbortSignal.timeout(10000) });
+    if (!res.ok) {
+      const e = new Error(`GitHub API HTTP ${res.status}`);
+      e.httpStatus = res.status;
+      throw e;
+    }
+    return res.json();
+  };
+
+  if (sysProxy && !nodeHasEnvProxy) {
+    try {
+      return JSON.parse(curlFetchText(url, headers, sysProxy));
+    } catch (curlErr) {
+      try {
+        return await tryNativeFetch();
+      } catch (fetchErr) {
+        throw new Error(formatFetchError(curlErr || fetchErr));
+      }
+    }
+  }
+
+  try {
+    return await tryNativeFetch();
+  } catch (fetchErr) {
+    if (fetchErr?.httpStatus) throw fetchErr;
+    try {
+      return JSON.parse(curlFetchText(url, headers, sysProxy));
+    } catch {
+      throw new Error(formatFetchError(fetchErr));
+    }
+  }
+}
+
+async function downloadReleaseTarball(url, destPath) {
+  const headers = { 'User-Agent': 'antigrivity-memory-updater' };
+  const sysProxy = detectSystemProxy();
+  const nodeHasEnvProxy =
+    process.env.NODE_USE_ENV_PROXY === '1' &&
+    Boolean(process.env.HTTPS_PROXY || process.env.https_proxy || process.env.HTTP_PROXY || process.env.http_proxy);
+
+  const tryNativeDownload = async () => {
+    const res = await fetch(url, { headers, redirect: 'follow', signal: AbortSignal.timeout(60000) });
+    if (!res.ok) throw new Error(`下载更新包失败 (HTTP ${res.status})`);
+    const buf = Buffer.from(await res.arrayBuffer());
+    fs.writeFileSync(destPath, buf);
+  };
+
+  if (sysProxy && !nodeHasEnvProxy) {
+    try {
+      curlDownloadFile(url, destPath, headers, sysProxy);
+      return;
+    } catch {
+      await tryNativeDownload();
+      return;
+    }
+  }
+
+  try {
+    await tryNativeDownload();
+  } catch (fetchErr) {
+    try {
+      curlDownloadFile(url, destPath, headers, sysProxy);
+    } catch {
+      throw new Error(formatFetchError(fetchErr));
+    }
+  }
 }
 
 async function checkUpdate() {
@@ -865,13 +1268,10 @@ async function applyUpdate(requestedTag) {
   fs.mkdirSync(extractDir, { recursive: true });
 
   try {
-    const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/tarball/${encodeURIComponent(tag)}`, {
-      headers: { 'User-Agent': 'antigrivity-memory-updater' },
-      redirect: 'follow'
-    });
-    if (!res.ok) throw new Error(`下载更新包失败 (HTTP ${res.status})`);
-    const buf = Buffer.from(await res.arrayBuffer());
-    fs.writeFileSync(tarPath, buf);
+    await downloadReleaseTarball(
+      `https://api.github.com/repos/${GITHUB_REPO}/tarball/${encodeURIComponent(tag)}`,
+      tarPath
+    );
 
     execFileSync('tar', ['-xzf', tarPath, '-C', extractDir, '--strip-components=1'], {
       stdio: 'ignore',

@@ -14,6 +14,7 @@ let currentScope = 'global';
 let queueSubView = 'pending';
 let summaryMode = 'preview';
 let heatmapMode = 'rollouts';
+let recallRange = '30d';
 const _nowInit = new Date();
 let heatmapYear = _nowInit.getFullYear();
 let heatmapQuarter = Math.floor(_nowInit.getMonth() / 3) + 1;
@@ -71,19 +72,8 @@ function applyI18n() {
   if (mLabels[1]) mLabels[1].textContent = t('m_bytes');
   if (mLabels[2]) mLabels[2].textContent = t('m_prune');
 
-  const ovCards = document.querySelectorAll('#view-overview > .card .card-head h2');
-  if (ovCards[0]) ovCards[0].textContent = t('heat_title');
-  if (ovCards[1]) ovCards[1].textContent = t('cap_title');
-  if (ovCards[2]) ovCards[2].textContent = t('queue_title');
-
   const hBytesTab = document.querySelector('#heatmapTabs [data-hmode="bytes"]');
   if (hBytesTab) hBytesTab.textContent = t('heat_bytes');
-
-  const capThs = document.querySelectorAll('#view-overview > .card:nth-of-type(3) thead th');
-  if (capThs[0]) capThs[0].textContent = t('th_scope');
-  if (capThs[1]) capThs[1].textContent = t('th_usage');
-  if (capThs[2]) capThs[2].textContent = t('th_budget');
-  if (capThs[4]) capThs[4].textContent = t('th_notes');
 
   const prevTab = document.querySelector('#modeTabs [data-mode="preview"]');
   const editTab = document.querySelector('#modeTabs [data-mode="edit"]');
@@ -242,7 +232,7 @@ function syncTabIndicator(container, animate = true) {
 }
 
 function syncAllTabIndicators(animate = false) {
-  for (const id of ['mainTabs', 'heatmapTabs', 'modeTabs', 'queueSubTabs', 'langTabs']) {
+  for (const id of ['mainTabs', 'heatmapTabs', 'recallRangeTabs', 'modeTabs', 'queueSubTabs', 'langTabs']) {
     syncTabIndicator($(id), animate);
   }
 }
@@ -804,6 +794,54 @@ function closePruneModal() {
   if (backdrop) backdrop.hidden = true;
 }
 
+function renderRecallStats() {
+  const stats = overview?.recall_stats;
+  const win = stats?.windows?.[recallRange] || {
+    total_sessions: 0,
+    injected_sessions: 0,
+    injection_rate: 0,
+    active_recall_sessions: 0,
+    active_recall_rate: 0,
+    rollout_read_sessions: 0,
+    rollout_read_calls: 0,
+    sm_search_sessions: 0,
+    sm_search_calls: 0,
+    sm_write_sessions: 0,
+    sm_write_calls: 0
+  };
+  const isEn = currentLang === 'en';
+  const pill = $('recallSummaryPill');
+  if (pill) {
+    pill.textContent = isEn
+      ? `Active ${win.active_recall_rate}%`
+      : `主动调用 ${win.active_recall_rate}%`;
+  }
+  if ($('rInjRate')) $('rInjRate').textContent = `${win.injection_rate}%`;
+  if ($('rInjSub')) {
+    $('rInjSub').textContent = isEn
+      ? `${win.injected_sessions} / ${win.total_sessions} chats`
+      : `${win.injected_sessions} / ${win.total_sessions} 对话`;
+  }
+  if ($('rRolloutVal')) $('rRolloutVal').textContent = isEn ? String(win.rollout_read_calls) : `${win.rollout_read_calls} 次`;
+  if ($('rRolloutSub')) {
+    $('rRolloutSub').textContent = isEn
+      ? `${win.rollout_read_sessions} chats`
+      : `${win.rollout_read_sessions} 个对话`;
+  }
+  if ($('rSmSearchVal')) $('rSmSearchVal').textContent = isEn ? String(win.sm_search_calls) : `${win.sm_search_calls} 次`;
+  if ($('rSmSearchSub')) {
+    $('rSmSearchSub').textContent = isEn
+      ? `${win.sm_search_sessions} chats`
+      : `${win.sm_search_sessions} 个对话`;
+  }
+  if ($('rSmWriteVal')) $('rSmWriteVal').textContent = isEn ? String(win.sm_write_calls) : `${win.sm_write_calls} 次`;
+  if ($('rSmWriteSub')) {
+    $('rSmWriteSub').textContent = isEn
+      ? `${win.sm_write_sessions} chats`
+      : `${win.sm_write_sessions} 个对话`;
+  }
+}
+
 function renderOverview(data) {
   const prevRunAt = lastSeenRunAt;
   if (data.last_successful_run_at) {
@@ -869,6 +907,7 @@ function renderOverview(data) {
   }
   renderScopeSelect();
   renderHeatmap();
+  renderRecallStats();
   renderSettings(data);
   if ($('overviewCapPill') && data.config?.max_inject_bytes) {
     $('overviewCapPill').textContent = `开场拼装上限 ${data.config.max_inject_bytes.toLocaleString()} B`;
@@ -1231,6 +1270,19 @@ function bindEvents() {
       syncTabIndicator($('heatmapTabs'), true);
       renderHeatmap();
     };
+  }
+
+  if ($('recallRangeTabs')) {
+    for (const btn of $('recallRangeTabs').querySelectorAll('.tab')) {
+      btn.onclick = () => {
+        recallRange = btn.dataset.rrange;
+        for (const b of $('recallRangeTabs').querySelectorAll('.tab')) {
+          b.setAttribute('aria-selected', b.dataset.rrange === recallRange ? 'true' : 'false');
+        }
+        syncTabIndicator($('recallRangeTabs'), true);
+        renderRecallStats();
+      };
+    }
   }
 
   for (const btn of $('modeTabs').querySelectorAll('.tab')) {

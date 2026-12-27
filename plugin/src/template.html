@@ -81,7 +81,7 @@
         <div class="card">
           <div class="card-head">
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-              <h2>记忆活动热力图</h2>
+              <h2 data-i18n="heat_title">记忆活动热力图</h2>
               <span class="pill" id="heatSummaryPill" data-tone="info">0 天活跃</span>
             </div>
             <div class="heat-ctrl">
@@ -102,20 +102,56 @@
           </div>
         </div>
 
+        <div class="card" id="recallCard">
+          <div class="card-head">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <h2 data-i18n="recall_title">记忆使用</h2>
+              <span class="pill" id="recallSummaryPill" data-tone="info">主动调用 0%</span>
+            </div>
+            <div class="tabs" id="recallRangeTabs">
+              <button type="button" class="tab" data-rrange="14d" aria-selected="false" data-i18n="recall_14d">14 天</button>
+              <button type="button" class="tab" data-rrange="30d" aria-selected="true" data-i18n="recall_30d">30 天</button>
+              <button type="button" class="tab" data-rrange="all" aria-selected="false" data-i18n="recall_all">全部</button>
+            </div>
+          </div>
+          <div class="recall-strip">
+            <div class="recall-cell">
+              <div class="recall-lbl"><span class="kpi-dot" style="background:var(--success)"></span><span data-i18n="recall_inj_lbl">开局注入</span></div>
+              <div class="recall-val" id="rInjRate">0%</div>
+              <div class="recall-sub" id="rInjSub">0 / 0 对话</div>
+            </div>
+            <div class="recall-cell">
+              <div class="recall-lbl"><span class="kpi-dot" style="background:var(--chart-1)"></span><span data-i18n="recall_local_lbl">本地回溯</span></div>
+              <div class="recall-val" id="rRolloutVal">0 次</div>
+              <div class="recall-sub" id="rRolloutSub">0 个对话</div>
+            </div>
+            <div class="recall-cell">
+              <div class="recall-lbl"><span class="kpi-dot" style="background:#a78bfa"></span><span data-i18n="recall_cloud_lbl">云端检索</span></div>
+              <div class="recall-val" id="rSmSearchVal">0 次</div>
+              <div class="recall-sub" id="rSmSearchSub">0 个对话</div>
+            </div>
+            <div class="recall-cell">
+              <div class="recall-lbl"><span class="kpi-dot" style="background:var(--chart-4, #f59e0b)"></span><span data-i18n="recall_write_lbl">对话写入</span></div>
+              <div class="recall-val" id="rSmWriteVal">0 次</div>
+              <div class="recall-sub" id="rSmWriteSub">0 个对话</div>
+            </div>
+          </div>
+        </div>
+
         <div class="card">
           <div class="card-head">
-            <h2>记忆空间容量</h2>
+            <h2 data-i18n="cap_title">记忆空间容量</h2>
             <span class="pill" id="overviewCapPill">开场拼装上限 8,900 B</span>
           </div>
           <div class="table-wrap">
             <table>
               <thead>
                 <tr>
-                  <th>空间</th>
-                  <th style="width:42%">热记忆占用</th>
-                  <th class="num">字节 / 预算</th>
+                  <th data-i18n="th_scope">空间</th>
+                  <th style="width:42%" data-i18n="th_usage">热记忆占用</th>
+                  <th class="num" data-i18n="th_budget">字节 / 预算</th>
                   <th class="num">Rollouts</th>
-                  <th class="num">待合并便签</th>
+                  <th class="num" data-i18n="th_notes">待合并便签</th>
                 </tr>
               </thead>
               <tbody id="scopesTableBody"></tbody>
